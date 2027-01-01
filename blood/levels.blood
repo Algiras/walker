@@ -1,0 +1,61 @@
+/// The levels, as data. Each is a fixed map with its own purse, health and waves, so the same orders
+/// always have the same result. Names and hints are the page's business, in `src/game/levels.ts`.
+namespace walker
+
+pub const LEVELS: u32 = 5
+
+pub struct Setup {
+    seed: u32
+    gold: i64
+    health: i64
+    /// Whether clearing every third wave offers a perk.
+    perks: bool
+    /// See `toughness`.
+    curve: f64
+    waves: Vec<Wave>
+}
+
+fn one(a: Group) -> Wave { Wave { first: a, second: none(), third: none() } }
+
+fn two(a: Group, b: Group) -> Wave { Wave { first: a, second: b, third: none() } }
+
+fn three(a: Group, b: Group, c: Group) -> Wave { Wave { first: a, second: b, third: c } }
+
+/// Fifteen waves from the seed alone: the game after the levels.
+pub fn free_play(seed: u32) -> Setup {
+    Setup { seed, gold: START_GOLD, health: START_HEALTH, perks: true, curve: 0.006, waves: plan_waves(seed) }
+}
+
+pub fn level(n: u32) -> Setup requires n >= 1 && n <= LEVELS {
+    match n {
+        // Say where to build.
+        1 => Setup {
+            seed: 7, gold: 100, health: 3, perks: false, curve: 0.012
+            waves: [one(group(.Grunt, 6)), one(group(.Grunt, 11)), one(group(.Grunt, 18))]
+        }
+        // Say which tower.
+        2 => Setup {
+            seed: 12, gold: 130, health: 4, perks: false, curve: 0.012
+            waves: [one(group(.Fast, 7)), one(group(.Swarm, 26)), two(group(.Fast, 9), group(.Swarm, 28)), two(group(.Swarm, 34), group(.Fast, 14))]
+        }
+        // Send the hero, and use what it can do.
+        3 => Setup {
+            seed: 3, gold: 90, health: 5, perks: false, curve: 0.012
+            waves: [one(group(.Grunt, 8)), two(group(.Grunt, 6), group(.Tank, 3)), one(group(.Swarm, 34)), two(group(.Fast, 13), group(.Tank, 5))]
+        }
+        // Give orders that wait for their moment.
+        4 => Setup {
+            seed: 21, gold: 110, health: 5, perks: true, curve: 0.012
+            waves: [one(group(.Grunt, 8)), two(group(.Grunt, 7), group(.Fast, 8)), one(group(.Swarm, 34)), two(group(.Tank, 6), group(.Fast, 10)), three(group(.Grunt, 8), group(.Boss, 1), group(.Swarm, 20))]
+        }
+        // All of it.
+        _ => Setup {
+            seed: 42, gold: 160, health: 12, perks: true, curve: 0.012
+            waves: [
+                one(group(.Grunt, 8)), two(group(.Grunt, 4), group(.Fast, 7)), one(group(.Swarm, 22)), two(group(.Tank, 4), group(.Grunt, 6))
+                two(group(.Grunt, 8), group(.Boss, 1)), three(group(.Fast, 9), group(.Swarm, 18), group(.Grunt, 6))
+                two(group(.Tank, 5), group(.Fast, 10)), three(group(.Tank, 3), group(.Boss, 1), group(.Swarm, 20))
+            ]
+        }
+    }
+}

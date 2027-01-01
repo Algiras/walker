@@ -1,0 +1,81 @@
+/// The ground under the game, painted once per map: grass, and a worn path with a soft edge.
+namespace walker
+
+/// A repeatable number from 0 to 1 for a point of the grid.
+@overflow(wrap)
+fn speckle(x: u64, y: u64, salt: u32) -> f32 {
+    let n = (x % 65536).to_u32() * 374761393 + (y % 65536).to_u32() * 668265263 + salt * 2246822519
+    let m = (n ^ (n >> 13)) * 1274126177
+    ((m ^ (m >> 16)) % 1024).to_f32() / 1024.0
+}
+
+/// `speckle` smoothed between grid points `cell` pixels apart.
+fn noise_at(x: u64, y: u64, cell: u64, salt: u32) -> f32 requires cell > 0 {
+    let (gx, gy) = (x / cell, y / cell)
+    let (fx, fy) = ((x % cell).to_f32() / cell.to_f32(), (y % cell).to_f32() / cell.to_f32())
+    let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy))
+    let top = speckle(gx, gy, salt) + (speckle(gx + 1, gy, salt) - speckle(gx, gy, salt)) * sx
+    let low = speckle(gx, gy + 1, salt) + (speckle(gx + 1, gy + 1, salt) - speckle(gx, gy + 1, salt)) * sx
+    top + (low - top) * sy
+}
+
+/// How far a point, in tiles, is from the middle of the path.
+fn path_distance(map: GameMap, x: f64, y: f64) -> f64 {
+    let at = Point { x, y }
+    let best: f64 = 1000.0
+    for i in 1..map.path.len() {
+        let a = map.path[i - 1]
+        let b = map.path[i]
+        // Each step of the path is one tile, along one axis.
+        let near = Point { x: std.num.clamp(x, std.f64.min(a.x, b.x), std.f64.max(a.x, b.x)), y: std.num.clamp(y, std.f64.min(a.y, b.y), std.f64.max(a.y, b.y)) }
+        best = std.f64.min(best, at.dist(near))
+    }
+    best
+}
+
+/// RGBA pixels for the whole map, row by row. Returns the number of bytes, or 0 if `out` is too small.
+pub fn paint_terrain(map: GameMap, tile: u64, dark: bool, mut out: [u8]) -> u64
+    requires tile > 0
+{
+    let width = WIDTH.to_u64() * tile
+    let height = HEIGHT.to_u64() * tile
+    let size = width * height * 4
+    if out.len() < size { return 0 }
+    let shade: f32 = if dark { 0.62 } else { 1.0 }
+    // Four channels at once: red, green, blue, and the alpha that stays at full.
+    let grass_low: [f32; 4] = [94.0, 132.0, 72.0, 255.0]
+    let grass_high: [f32; 4] = [138.0, 172.0, 92.0, 255.0]
+    let dirt_low: [f32; 4] = [172.0, 140.0, 96.0, 255.0]
+    let dirt_high: [f32; 4] = [206.0, 178.0, 130.0, 255.0]
+    let lows = std.simd.f32x4.from_array(grass_low)
+    let highs = std.simd.f32x4.from_array(grass_high)
+    let dlows = std.simd.f32x4.from_array(dirt_low)
+    let dhighs = std.simd.f32x4.from_array(dirt_high)
+    let light: [f32; 4] = [shade, shade, shade, 1.0]
+    let tone = std.simd.f32x4.from_array(light)
+    // Distance to the path changes slowly, so it is worked out on a coarser grid.
+    let step = std.num.max(tile / 8, 1)
+    let cols = width / step + 2
+    let rows = height / step + 2
+    let far: Vec<f32> = Vec.filled(cols * rows, 0.0f32)
+    for r in 0..rows {
+        for c in 0..cols {
+            far[r * cols + c] = path_distance(map, (c * step).to_f64() / tile.to_f64(), (r * step).to_f64() / tile.to_f64()).to_f32()
+        }
+    }
+    let ceiling = std.simd.f32x4.splat(255.0)
+    for y in 0..height {
+        for x in 0..width {
+            let grain = noise_at(x, y, tile / 2 + 1, 1) * 0.6 + noise_at(x, y, 4, 2) * 0.25 + speckle(x, y, 3) * 0.15
+            let d = far[(y / step) * cols + x / step] + (noise_at(x, y, tile / 3 + 1, 4) - 0.5) * 0.18
+            let dirt = std.f32.max(0.0, std.f32.min(1.0, (0.52 - d) * 12.0))
+            let grass = lows + (highs - lows) * std.simd.f32x4.splat(grain)
+            let soil = dlows + (dhighs - dlows) * std.simd.f32x4.splat(grain)
+            let mixed = (grass + (soil - grass) * std.simd.f32x4.splat(dirt)) * tone
+            let pixel = std.simd.f32x4.to_array(std.simd.f32x4.min(mixed, ceiling))
+            let at = (y * width + x) * 4
+            for k in 0..4 { out[at + k] = pixel[k].to_u8() }
+        }
+    }
+    size
+}

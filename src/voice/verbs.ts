@@ -1,8 +1,9 @@
 import { Option } from "./context";
+import { Command, TowerKind } from "../game/commands";
 import { PAD_NAMES } from "../game/map";
 import { mentions } from "./fuzzy";
 
-export type Intent = "move" | "defend" | "attack" | "hold" | "sell" | "game" | "undo" | "repeat";
+export type Intent = "move" | "defend" | "attack" | "hold" | "sell" | "game" | "undo" | "repeat" | "ability" | "choose";
 
 const BUILD_WORDS = "build|place|construct|put|create";
 const UPGRADE_WORDS = "upgrade|improve|strengthen|reinforce|stronger";
@@ -18,10 +19,43 @@ export const VERBS: Record<Intent, RegExp> = {
   attack: new RegExp(`\\b(${ATTACK_WORDS})\\b`),
   hold: /\b(stop(?! (?:them|it|him|her|those|the)\b)|(?:stop|end|quit|cancel|abort) (?:the )?patrol|hold|stay|wait|halt|freeze)\b/,
   sell: /\b(sell|scrap|demolish|dismantle|remove|delete|refund|tear down|take down|knock down|pull down|bulldoze|get rid of)\b/,
-  game: /\b(pause|resume|unpause|continue|faster|speed|double time|slower|slow|normal speed|next wave|call the wave|send the wave|call wave)\b/,
+  game: /\b(pause|resume|unpause|continue|faster|speed|double time|slower|slow|normal speed|next wave|call the wave|send the wave|call wave|preview|scout|intel)\b|\bwhat(?: s| is|s)? (?:next|coming)\b/,
   undo: /\b(undo|revert|rollback|roll back|take (that|it) back|cancel (that|it|the last)|never ?mind|go back on that|oops)\b/,
   repeat: /\b(again|repeat|redo|same again|one more time)\b/,
+  ability: /\b(blast|air ?strike|strike now|nova|rally|over ?charge|battle cry|war cry)\b/,
+  choose: /\b(choose|pick|select|perk|option)\b|\btake (?!down\b|that\b|it\b)(?:the )?(?:\w+ )?(?:one|two|three|first|second|third)\b|\b(sharper arrows|shrapnel|permafrost|bounty|veteran|tactician|masons)\b/,
 };
+
+/** The kind of tower the words ask for, if they name one. */
+export function towerNamed(text: string): TowerKind | null {
+  const s = text.toLowerCase().replace(/sharper arrows/g, " ");
+  if (/\b(cannons?|canon|mortar|splash)\b/.test(s)) return "cannon";
+  if (/\b(frost|ice|icy|cryo)\b/.test(s)) return "frost";
+  return /\b(arrows?|archers?)\b/.test(s) ? "arrow" : null;
+}
+
+/** The decision is about the pad; which tower goes on it comes from the words. An arrow tower needs no mention. */
+export function withTower(c: Command, text: string): Command {
+  const tower = towerNamed(text);
+  return c.kind === "build" && tower && tower !== "arrow" ? { ...c, tower } : c;
+}
+
+const SLOTS = [/\b(first|one|1|left)\b/, /\b(second|two|2|middle)\b/, /\b(third|three|3|right)\b/];
+
+/** Which of the offered perks the words ask for: by name, or by its place in the offer. */
+export function perkSlot(text: string, offered: readonly string[] = []): number | null {
+  const s = cleanTranscript(text).toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const named = offered.findIndex((name) => {
+    const words = name.toLowerCase().split(" ");
+    return s.includes(words[words.length - 1]);
+  });
+  if (named >= 0) return named;
+  const at = SLOTS.findIndex((re) => re.test(s.replace(/\b(the|that) one\b/g, " ")));
+  return at < 0 ? null : at;
+}
+
+const RALLY = /\b(rally|over ?charge|battle cry|war cry)\b/;
+export const abilityNamed = (s: string): "rally" | "blast" => (RALLY.test(s) ? "rally" : "blast");
 
 /** Words that make a request about a tower or pad, not about an enemy. */
 const STRUCTURE = /\b(tower|towers|pad|slot|number)\b/;
@@ -29,6 +63,7 @@ const STRUCTURE = /\b(tower|towers|pad|slot|number)\b/;
 /** Which game control the words ask for. */
 export const GAME_WORDS = {
   nextwave: /\b(next wave|call (the )?wave|send (the )?wave)\b/,
+  preview: /\b(preview|scout|intel)\b|\bwhat\b.*\b(next|coming)\b/,
   pause: /\bpause\b/,
   resume: /\b(resume|unpause|continue)\b/,
   slow: /\b(slower|slow|normal speed)\b/,
@@ -52,10 +87,12 @@ export function intents(text: string): Intent[] {
   const aboutTower = () => STRUCTURE.test(s) || slotNumber(text) !== null || padsNamed(text).length > 0;
   const found = (Object.keys(VERBS) as Intent[]).filter((k) => VERBS[k].test(s));
   if (/\bdestroy\b/.test(s)) found.push(aboutTower() ? "sell" : "attack");
+  // "Cannon at Bravo" asks for a tower without a verb.
+  if (towerNamed(s) && !found.some((k) => k === "defend" || k === "sell" || k === "attack" || k === "choose" || k === "ability")) found.push("defend");
   // "Go after enemy 3", "remove enemy 3" and a bare "the second one" mean attack; "build near enemy 3" and "sell the second one" do not.
   const enemy = /\benemy \d+\b/.test(s);
   if (enemy || ordinalOf(text) !== null) {
-    const clash = new Set<Intent>(["defend", "hold", "game", "undo", "repeat"]);
+    const clash = new Set<Intent>(["defend", "hold", "game", "undo", "repeat", "choose", "ability"]);
     if (!enemy || aboutTower()) clash.add("sell");
     if (aboutTower()) clash.add("move");
     if (!found.some((k) => clash.has(k))) found.push("attack");
@@ -69,7 +106,10 @@ export function intentOf(o: Option): Intent | null {
   const k = o.value.kind;
   if (k === "build" || k === "upgrade") return "defend";
   if (k === "nudge" || k === "patrol") return "move";
-  if (k === "pause" || k === "resume" || k === "speed" || k === "nextwave") return "game";
+  if (k === "pause" || k === "resume" || k === "speed" || k === "nextwave" || k === "preview") return "game";
+  if (k === "blast" || k === "rally") return "ability";
+  // A waiting order is read from the words before any options are offered.
+  if (k === "when") return null;
   return k;
 }
 
@@ -104,7 +144,14 @@ function narrowByKeyword(options: Option[], s: string, found: Intent[]): Option[
       if (/\bfirst\b/.test(s)) return attack("first");
     }
   }
+  if (found.includes("ability")) return only((o) => kind(o)?.kind === abilityNamed(s));
+  if (found.includes("choose")) {
+    const offered = options.flatMap((o) => (kind(o)?.kind === "choose" ? [o.text.split(": ")[1].split(",")[0]] : []));
+    const slot = perkSlot(s, offered);
+    return slot === null ? options : only((o) => { const v = kind(o); return v?.kind === "choose" && v.slot === slot; });
+  }
   if (!found.includes("game")) return options;
+  if (GAME_WORDS.preview.test(s)) return only((o) => kind(o)?.kind === "preview");
   if (GAME_WORDS.nextwave.test(s)) return only((o) => kind(o)?.kind === "nextwave");
   if (GAME_WORDS.pause.test(s)) return only((o) => kind(o)?.kind === "pause");
   if (GAME_WORDS.resume.test(s)) return only((o) => kind(o)?.kind === "resume");
@@ -252,6 +299,7 @@ export function cleanTranscript(text: string): string {
 
 const JOINERS = /\s*(?:[,;]|(?<=(?<!\bno)[.!?])\s|\band then\b|\bthen\b|\bafter that\b|\bafterwards\b|\band also\b|\balso\b|\band\b)\s*/i;
 export const MAX_CLAUSES = 4;
+export const CONDITIONAL = /\b(when|whenever|once|as soon as|if)\b/i;
 
 /**
  * Splits "go to Charlie and then build at Alpha" into separate commands. A piece without a verb of its own
@@ -259,7 +307,9 @@ export const MAX_CLAUSES = 4;
  * start ("Okay, go to Charlie") goes with the clause after it instead of standing alone and failing.
  */
 export function splitCommands(text: string): string[] {
-  const parts = text.split(JOINERS).map((p) => p.trim().replace(/[.!?]+$/, "")).filter(Boolean);
+  // "When they are close, blast" is one order: its comma must not cut it in two.
+  const parts = text.split(CONDITIONAL.test(text) ? /\s*(?:;|(?<=[.!?])\s|\band then\b|\bthen\b|\band\b)\s*/i : JOINERS).map((p) => p.trim().replace(/[.!?]+$/, "")).filter(Boolean);
+  if (parts.some((p) => CONDITIONAL.test(p))) return parts.slice(0, MAX_CLAUSES);
   const out: string[] = [];
   let lead = "";
   for (const part of parts) {

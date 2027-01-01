@@ -4,7 +4,7 @@ import { Game } from "../src/game/sim";
 import { hintFrom, ruleParse, worldOf } from "../src/voice/rules";
 import { PAD_NAMES } from "../src/game/map";
 import { actionOptions, extraOptions } from "../src/voice/context";
-import { cleanTranscript, enemyNumber, splitCommands, gateOptions, hasEvidence, intents, intentOf, ordinalOf, padsNamed, slotNumber, spokenNumbers } from "../src/voice/verbs";
+import { cleanTranscript, enemyNumber, splitCommands, gateOptions, hasEvidence, intents, intentOf, ordinalOf, padsNamed, slotNumber, spokenNumbers, withTower } from "../src/voice/verbs";
 import { settle } from "../src/voice/settle";
 import { PickDecider } from "../src/voice/decide";
 import { COSTS } from "../src/game/sim";
@@ -216,7 +216,7 @@ describe("option gate details", () => {
   const g = new Game(generateMap(seven));
   g.hero.pos = { x: 9, y: 5.5 };
   for (const p of g.map.pads) g.addTower(p.name);
-  g.enemies.push({ id: 1, num: 1, kind: "grunt", d: 5, hp: 10, maxHp: 10, speed: 1, reward: 1 });
+  g.enemies = [{ id: 1, num: 1, kind: "grunt", d: 5, hp: 10, maxHp: 10, speed: 1, reward: 1 }];
   const all = actionOptions(g);
   const pads = (text: string) => new Set(gateOptions(all, text).flatMap((o) => (o.value && o.value !== "auto" && "pad" in o.value ? [o.value.pad] : [])));
 
@@ -426,8 +426,8 @@ describe("orders, waves and targets", () => {
 
   it("pays the early-call bonus for the countdown that is left", () => {
     const g = world();
-    expect(g.command({ kind: "nextwave" }).message).toMatch(/\+12 gold/);
-    expect(g.gold).toBe(112);
+    expect(g.command({ kind: "nextwave" }).message).toMatch(/\+20 gold/);
+    expect(g.gold).toBe(120);
   });
 
   it("carries enemy numbers on from the highest still on the field when waves overlap", () => {
@@ -848,7 +848,7 @@ describe("enemy words", () => {
 
   it("narrows to the named enemy, the last one, or the first one", () => {
     const g = new Game(generateMap(7));
-    g.enemies.push({ id: 1, num: 1, kind: "grunt", d: 5, hp: 10, maxHp: 10, speed: 1, reward: 1 });
+    g.enemies = [{ id: 1, num: 1, kind: "grunt", d: 5, hp: 10, maxHp: 10, speed: 1, reward: 1 }];
     const keys = (t: string) => gateOptions([...extraOptions(t), ...actionOptions(g)], t).map((o) => o.key);
     expect(keys("attack enemy 3")).toEqual(["attack_enemy_3"]);
     expect(keys("attack the second one")).toEqual(["attack_rank_2"]);
@@ -979,7 +979,7 @@ describe("the hero is already there", () => {
 describe("attack words", () => {
   const g = new Game(generateMap(7));
   g.hero.pos = { x: 9, y: 5.5 };
-  g.enemies.push({ id: 1, num: 1, kind: "grunt", d: 5, hp: 10, maxHp: 10, speed: 1, reward: 1 });
+  g.enemies = [{ id: 1, num: 1, kind: "grunt", d: 5, hp: 10, maxHp: 10, speed: 1, reward: 1 }];
   const keys = (t: string) => gateOptions([...extraOptions(t), ...actionOptions(g)], t).map((o) => o.key);
   const world = worldOf(g);
 
@@ -1086,7 +1086,8 @@ describe("the spoken test cases, checked without the models", () => {
       const opts = gateOptions([...extraOptions(c.text), ...actionOptions(g)], c.text);
       const want = c.expect;
       const kept = want.kind === "exact"
-        ? opts.some((o) => JSON.stringify(o.value) === JSON.stringify(want.command))
+        // The tower's kind is not part of the choice: it is read from the words afterwards.
+        ? opts.some((o) => o.value && o.value !== "auto" && JSON.stringify(withTower(o.value, c.text)) === JSON.stringify(want.command))
         : opts.some((o) => o.value === "auto" || o.value?.kind === "build" || o.value?.kind === "upgrade");
       expect(kept, `${c.scenario}: "${c.text}" -> ${opts.map((o) => o.key).join(", ")}`).toBe(true);
     }

@@ -1,220 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { generateMap } from "../src/game/map";
-import { Game } from "../src/game/sim";
-import { boardSize, nearestWithin } from "../src/ui/layout";
-import { menuItems, placeMenu } from "../src/ui/pad-menu";
+import { boardSize } from "../src/ui/layout";
 import { within } from "../src/ui/time";
 import { HeroVoice } from "../src/voice/hero-voice";
-import { Mic } from "../src/voice/mic";
-
-const BLOCK_MS = 8;
-
-function rig() {
-  let t = 1000;
-  vi.spyOn(performance, "now").mockImplementation(() => t);
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const mic = new Mic();
-  const heard: number[] = [];
-  mic.onUtterance = (u) => heard.push(Math.round((u.pcm.length / 16000) * 10) / 10);
-  const feed = (level: number, ms: number) => {
-    for (let i = 0; i < ms / BLOCK_MS; i++) {
-      t += BLOCK_MS;
-      mic.feed(new Float32Array(128).fill(level));
-    }
-  };
-  const wait = (ms: number) => { t += ms; vi.advanceTimersByTime(ms); };
-  return { mic, heard, feed, wait };
-}
-
-const SPEECH = 0.1;
-const QUIET = 0.001;
+import { Listener, Recognition, recognitionClass, onDevice } from "../src/voice/speech";
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-});
-
-describe("microphone: auto-detect", () => {
-  it("captures a phrase once the speaker stops", () => {
-    const { mic, heard, feed } = rig();
-    mic.mode = "vad";
-    feed(QUIET, 300);
-    feed(SPEECH, 800);
-    expect(heard).toEqual([]);
-    feed(QUIET, 500);
-    expect(heard).toHaveLength(1);
-    expect(heard[0]).toBeGreaterThan(0.8);
-  });
-
-  it("does not hear the hero while it speaks, nor for a moment afterwards", () => {
-    const { mic, heard, feed } = rig();
-    let speaking = true;
-    mic.mode = "vad";
-    mic.ignoreInput = () => speaking;
-    feed(SPEECH, 1000);
-    speaking = false;
-    feed(SPEECH, 300);
-    feed(QUIET, 600);
-    expect(heard).toEqual([]);
-    expect(mic.listening).toBe(false);
-  });
-
-  it("hears the player again once the hero has finished", () => {
-    const { mic, heard, feed } = rig();
-    let speaking = true;
-    mic.mode = "vad";
-    mic.ignoreInput = () => speaking;
-    feed(SPEECH, 1000);
-    speaking = false;
-    feed(QUIET, 500);
-    feed(SPEECH, 700);
-    feed(QUIET, 500);
-    expect(heard).toHaveLength(1);
-    expect(heard[0]).toBeLessThan(1.2);
-  });
-
-  it("drops a phrase in progress when the hero starts to speak over it", () => {
-    const { mic, heard, feed } = rig();
-    let speaking = false;
-    mic.mode = "vad";
-    mic.ignoreInput = () => speaking;
-    feed(SPEECH, 400);
-    expect(mic.listening).toBe(true);
-    speaking = true;
-    feed(SPEECH, 200);
-    speaking = false;
-    feed(QUIET, 1000);
-    expect(heard).toEqual([]);
-  });
-
-  it("ignores the hero in push-to-talk, where the player decides when to talk", () => {
-    const { mic, heard, feed, wait } = rig();
-    mic.ignoreInput = () => true;
-    mic.press();
-    feed(SPEECH, 600);
-    mic.release();
-    wait(200);
-    expect(heard).toHaveLength(1);
-  });
-});
-
-describe("microphone: push-to-talk", () => {
-  it("sends what was said between press and release", () => {
-    const { mic, heard, feed, wait } = rig();
-    mic.press();
-    feed(SPEECH, 1000);
-    mic.release();
-    expect(heard).toEqual([]);
-    wait(150);
-    expect(heard).toHaveLength(1);
-    expect(heard[0]).toBeGreaterThanOrEqual(1);
-  });
-
-  it("drops a tap too short to be speech", () => {
-    const { mic, heard, feed, wait } = rig();
-    mic.press();
-    feed(SPEECH, 80);
-    mic.release();
-    wait(150);
-    expect(heard).toEqual([]);
-  });
-
-  it("does not lose the first phrase when the key is pressed again straight away", () => {
-    const { mic, heard, feed, wait } = rig();
-    mic.press();
-    feed(SPEECH, 600);
-    mic.release();
-    wait(40);
-    mic.press();
-    expect(heard).toHaveLength(1);
-    feed(SPEECH, 600);
-    mic.release();
-    wait(150);
-    expect(heard).toHaveLength(2);
-    expect(heard[1]).toBeLessThan(0.9);
-  });
-
-  it("stops recording after a while, so a stuck key cannot fill the memory", () => {
-    const { mic, heard, feed, wait } = rig();
-    mic.press();
-    feed(SPEECH, 20000);
-    expect(heard).toHaveLength(1);
-    expect(heard[0]).toBeLessThanOrEqual(15.1);
-    expect(mic.listening).toBe(false);
-    mic.release();
-    wait(150);
-    expect(heard).toHaveLength(1);
-  });
-
-  it("starts clean after switching modes mid-press", () => {
-    const { mic, heard, feed, wait } = rig();
-    mic.press();
-    mic.mode = "vad";
-    mic.mode = "ptt";
-    expect(mic.listening).toBe(false);
-    mic.press();
-    feed(SPEECH, 600);
-    mic.release();
-    wait(150);
-    expect(heard).toHaveLength(1);
-  });
-});
-
-describe("pad menu", () => {
-  const fresh = () => new Game(generateMap(7));
-
-  it("offers to build on an empty pad and to send the hero there", () => {
-    const g = fresh();
-    const items = menuItems(g, g.map.pads[0].name);
-    expect(items.map((i) => [i.label, i.price, i.blocked])).toEqual([["Build tower", "50", null], ["Send hero here", "", null]]);
-  });
-
-  it("says why a tower cannot be built", () => {
-    const g = fresh();
-    g.gold = 30;
-    expect(menuItems(g, g.map.pads[0].name)[0].blocked).toMatch(/not enough gold/i);
-  });
-
-  it("offers an upgrade and a sale on a built pad, with what they cost and return", () => {
-    const g = fresh();
-    const pad = g.map.pads[1].name;
-    g.addTower(pad);
-    const items = menuItems(g, pad);
-    expect(items.map((i) => [i.label, i.price])).toEqual([["Upgrade to level 2", "40"], ["Sell / remove tower", "+30"], ["Send hero here", ""]]);
-    expect(items.every((i) => i.blocked === null)).toBe(true);
-  });
-
-  it("blocks the upgrade of a tower that is at its top level", () => {
-    const g = fresh();
-    const pad = g.map.pads[1].name;
-    g.addTower(pad, 3);
-    const [upgrade] = menuItems(g, pad);
-    expect(upgrade.label).toBe("Upgrade (max level)");
-    expect(upgrade.blocked).toMatch(/maximum level/i);
-  });
-});
-
-describe("pad menu placement", () => {
-  const menu = { w: 200, h: 100 };
-  const board = { w: 800, h: 500 };
-
-  it("sits to the right of the pad, centred on it", () => {
-    expect(placeMenu({ x: 100, y: 250 }, menu, board, 30)).toEqual({ left: 130, top: 200 });
-  });
-
-  it("moves to the left of the pad when there is no room on the right", () => {
-    expect(placeMenu({ x: 700, y: 250 }, menu, board, 30)).toEqual({ left: 470, top: 200 });
-  });
-
-  it("stays inside the board at the top and the bottom", () => {
-    expect(placeMenu({ x: 100, y: 10 }, menu, board, 30).top).toBe(0);
-    expect(placeMenu({ x: 100, y: 495 }, menu, board, 30).top).toBe(400);
-  });
-
-  it("keeps the corner on the board when the menu is bigger than the board", () => {
-    expect(placeMenu({ x: 50, y: 50 }, { w: 400, h: 300 }, { w: 300, h: 200 }, 20)).toEqual({ left: 0, top: 0 });
-  });
 });
 
 describe("board size", () => {
@@ -262,21 +55,6 @@ describe("giving up on stuck work", () => {
   });
 });
 
-describe("hit targets", () => {
-  const dots = [{ id: "a", x: 1, y: 1 }, { id: "b", x: 2, y: 1 }, { id: "c", x: 9, y: 9 }];
-  const at = (d: { x: number; y: number }) => d;
-
-  it("picks the closest item inside the radius", () => {
-    expect(nearestWithin(dots, at, { x: 1.8, y: 1 }, 1)?.id).toBe("b");
-    expect(nearestWithin(dots, at, { x: 1.2, y: 1 }, 1)?.id).toBe("a");
-  });
-
-  it("finds nothing outside the radius, or in an empty list", () => {
-    expect(nearestWithin(dots, at, { x: 5, y: 5 }, 1)).toBeUndefined();
-    expect(nearestWithin([], at, { x: 1, y: 1 }, 1)).toBeUndefined();
-  });
-});
-
 describe("colour contrast", () => {
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
 
@@ -290,7 +68,7 @@ describe("colour contrast", () => {
   };
   const tokens = (body: string) => Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
   const light = tokens(block(":root {"));
-  const dark = { ...light, ...tokens(block(':root:not([data-theme="light"])')) };
+  const dark = { ...light, ...tokens(block("prefers-color-scheme: dark) {\n  :root")) };
 
   const resolve = (all: Record<string, string>, name: string): string => {
     const v = all[name];
@@ -311,15 +89,17 @@ describe("colour contrast", () => {
     ["ink", "card"], ["ink", "bg"],
     ["muted", "card"], ["muted", "bg"], ["muted", "accent-soft"],
     ["accent-text", "card"], ["accent-text", "bg"], ["accent-text", "accent-soft"],
-    ["accent-text-hover", "card"],
-    ["accent-ink", "accent"], ["accent-ink", "accent-hover"],
-    ["ok-text", "card"],
+    ["ok-text", "card"], ["warn", "card"],
   ];
   const parts: [string, string][] = [["ring", "card"], ["ring", "bg"]];
 
   for (const [name, theme] of [["light", light], ["dark", dark]] as const) {
     it(`keeps text readable (4.5:1) in the ${name} theme`, () => {
       for (const [fg, bg] of text) expect(ratio(resolve(theme, fg), resolve(theme, bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it(`keeps the main button readable along its whole gradient in the ${name} theme`, () => {
+      for (const stop of theme.fill.match(/#[0-9a-f]{6}/g)!) expect(ratio(theme["on-fill"], stop), stop).toBeGreaterThanOrEqual(4.5);
     });
 
     it(`keeps the focus ring visible (3:1) in the ${name} theme`, () => {
@@ -435,5 +215,69 @@ describe("hero voice", () => {
     expect(hero.speaking).toBe(false);
     await pass(1000);
     expect(sources).toHaveLength(0);
+  });
+});
+
+/** Stands in for the browser's recogniser. No real microphone is involved. */
+class FakeRecognition implements Recognition {
+  static made: FakeRecognition[] = [];
+  lang = "";
+  interimResults = false;
+  continuous = true;
+  processLocally?: boolean;
+  onresult: Recognition["onresult"] = null;
+  onerror: Recognition["onerror"] = null;
+  onend: Recognition["onend"] = null;
+  constructor() { FakeRecognition.made.push(this); }
+  start() {}
+  stop() { this.onend?.(); }
+  say(text: string, isFinal: boolean) {
+    this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal })] });
+  }
+}
+
+describe("speaking an order, with a fake recogniser", () => {
+  const listen = (local = false) => {
+    FakeRecognition.made = [];
+    const log: string[] = [];
+    const listener = new Listener(FakeRecognition, local, {
+      heard: (t) => log.push(`heard ${t}`),
+      partial: (t) => log.push(`partial ${t}`),
+      listening: (on) => log.push(on ? "on" : "off"),
+      problem: (m) => log.push(m),
+    });
+    return { listener, log, made: () => FakeRecognition.made };
+  };
+
+  it("opens the microphone only when asked, once, and hands over the final phrase", () => {
+    const { listener, log, made } = listen();
+    expect(made()).toHaveLength(0);
+    listener.start();
+    listener.start();
+    expect(made()).toHaveLength(1);
+    made()[0].say("build at", false);
+    made()[0].say(" build at Alpha ", true);
+    listener.stop();
+    expect(log).toEqual(["on", "partial build at", "heard build at Alpha", "off"]);
+    expect(made()[0].processLocally).toBeUndefined();
+  });
+
+  it("asks for recognition on the device when the browser has it", () => {
+    const { listener, made } = listen(true);
+    listener.start();
+    expect(made()[0].processLocally).toBe(true);
+  });
+
+  it("says in words why nothing was heard", () => {
+    const { listener, log, made } = listen();
+    listener.start();
+    made()[0].onerror!({ error: "not-allowed" });
+    expect(log.at(-1)).toContain("You can still type");
+  });
+
+  it("finds the recogniser only where the browser has one", async () => {
+    expect(recognitionClass({})).toBeNull();
+    expect(recognitionClass({ webkitSpeechRecognition: FakeRecognition })).toBe(FakeRecognition);
+    expect(await onDevice(FakeRecognition)).toBe(false);
   });
 });

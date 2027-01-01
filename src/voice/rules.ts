@@ -1,9 +1,10 @@
 import { Command, FocusMode, Place } from "../game/commands";
-import { Game, Hint } from "../game/sim";
+import { Game, Hint, PERKS } from "../game/sim";
 import { Decider } from "./decide";
 import { Decision, settle } from "./settle";
 import { mentions } from "./fuzzy";
-import { BASE_WORDS, BUILD, cleanTranscript, enemyNumber, GAME_WORDS, goalOf, intents, NEAREST, ordinalOf, padsNamed, slotNumber, SPAWN_WORDS, STRONGEST, UPGRADE, VERBS, WEAKEST } from "./verbs";
+import { isOrder } from "./vocabulary";
+import { BASE_WORDS, BUILD, cleanTranscript, enemyNumber, GAME_WORDS, goalOf, intents, NEAREST, ordinalOf, padsNamed, slotNumber, SPAWN_WORDS, STRONGEST, UPGRADE, VERBS, WEAKEST, abilityNamed, perkSlot, towerNamed, withTower } from "./verbs";
 
 const has = (s: string, re: RegExp) => re.test(s);
 
@@ -12,6 +13,8 @@ export interface RuleWorld {
   hasTower: (pad: string) => boolean;
   best: (hint: Hint) => Command | null;
   padOfSlot: (n: number) => string | undefined;
+  /** Names of the perks on offer. */
+  offered?: string[];
 }
 
 export function hintFrom(s: string): Hint {
@@ -20,6 +23,7 @@ export function hintFrom(s: string): Hint {
 }
 
 export function ruleParse(text: string, w: RuleWorld): Command | null {
+  if (!isOrder(cleanTranscript(text))) return null;
   const num = slotNumber(text);
   const s = cleanTranscript(text).toLowerCase().replace(/[^a-z\s]/g, " ");
   const words = s.split(/\s+/).filter(Boolean);
@@ -33,7 +37,13 @@ export function ruleParse(text: string, w: RuleWorld): Command | null {
   const found = intents(text);
   if (found.includes("undo")) return { kind: "undo" };
   if (found.includes("repeat") && found.length === 1) return { kind: "repeat" };
+  if (found.includes("choose")) {
+    const slot = perkSlot(text, w.offered);
+    return slot === null ? null : { kind: "choose", slot };
+  }
+  if (found.includes("ability")) return { kind: abilityNamed(s) };
   if (found.includes("game")) {
+    if (has(s, GAME_WORDS.preview)) return { kind: "preview" };
     if (has(s, GAME_WORDS.nextwave)) return { kind: "nextwave" };
     if (has(s, GAME_WORDS.pause)) return { kind: "pause" };
     if (has(s, GAME_WORDS.resume)) return { kind: "resume" };
@@ -45,11 +55,12 @@ export function ruleParse(text: string, w: RuleWorld): Command | null {
     return { kind: "nudge", dir: ({ north: "up", south: "down", east: "right", west: "left" } as Record<string, "up" | "down" | "left" | "right">)[dir] ?? (dir as "left") };
   }
   if (intents(text).includes("sell") && pad) return w.hasTower(pad) ? { kind: "sell", pad } : null;
-  const defend = has(s, VERBS.defend) || (has(s, /\btowers?\b/) && !intents(text).length);
+  const defend = has(s, VERBS.defend) || (has(s, /\btowers?\b/) && !found.length) || (!!towerNamed(s) && found.includes("defend"));
   if (defend) {
-    if (pad) return w.hasTower(pad) ? { kind: "upgrade", pad } : { kind: "build", pad };
+    if (pad) return w.hasTower(pad) ? { kind: "upgrade", pad } : withTower({ kind: "build", pad }, text);
     // A pad the map does not have ("tower 8", "Hotel") is not the same as no place named.
-    return padsNamed(text).length ? null : w.best(hintFrom(s));
+    const best = padsNamed(text).length ? null : w.best(hintFrom(s));
+    return best && withTower(best, text);
   }
   if (intents(text).includes("attack")) {
     const en = enemyNumber(text);
@@ -73,6 +84,7 @@ export const worldOf = (game: Game): RuleWorld => ({
   hasTower: (n) => !!game.towerAt(n),
   best: (hint) => game.bestCandidate(hint)?.command ?? null,
   padOfSlot: (n) => game.map.pads[n - 1]?.name,
+  offered: game.offer?.map((p) => PERKS[p].name),
 });
 
 /** Keyword fallback: runs with no model download, and also gives the model a second opinion. */
@@ -81,6 +93,7 @@ export class RuleDecider implements Decider {
   async decide(text: string, game: Game): Promise<Decision> {
     const t0 = performance.now();
     const parsed = ruleParse(text, worldOf(game));
-    return { ...settle(text, parsed, parsed ? 1 : 0, game), confidence: parsed ? 1 : 0, trace: "keyword match", ms: performance.now() - t0 };
+    const confidence = parsed ? 1 : 0;
+    return { ...settle(text, parsed, confidence, game), confidence, ranked: parsed ? [{ command: parsed, confidence }] : [], trace: "keyword match", ms: performance.now() - t0 };
   }
 }

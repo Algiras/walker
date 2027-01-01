@@ -1,0 +1,38 @@
+# Orders only the rewritten game has (W/walker/docs/commands.md). Judged on the order itself, not carried out.
+# Never used for training or tuning. scenario~category~heldout~text~accept
+mid~blast~0~blast~blast
+mid~blast~0~airstrike~blast
+mid~blast~0~strike now~blast
+mid~blast~0~um use the bomb~blast
+mid~blast~1~hit them all with everything youve got right here~blast|ask
+mid~blast~1~kaboom~blast|ask|refuse
+fort~rally~0~rally~rally
+fort~rally~0~overcharge the towers~rally
+fort~rally~0~battle cry~rally
+fort~rally~1~fire up the turrets~rally|ask
+fort~rally~1~give our guns a kick~rally|ask
+offer~choose~0~choose the first~choose:0
+offer~choose~0~pick two~choose:1
+offer~choose~0~take option three~choose:2
+offer~choose~0~second one please~choose:1
+offer~choose~1~ill have the middle one~choose:1|ask
+offer~choose~1~number three sounds good~choose:2|ask
+mid~preview~0~whats next~preview
+mid~preview~0~preview~preview
+mid~preview~0~scout the next wave~preview
+mid~preview~1~what are we up against~preview|ask
+mid~preview~1~give me a heads up on whats coming~preview
+open~tower~0~cannon at bravo~build:Bravo:cannon
+open~tower~0~build a frost tower at charlie~build:Charlie:frost
+open~tower~0~arrow tower two~build:Bravo
+open~tower~0~put a frost tower near the base~defend:base|ask
+open~tower~1~i fancy something that slows them down on delta~build:Delta:frost|ask
+open~tower~1~plonk a cannon on echo~build:Echo:cannon
+fort~when~0~blast when three enemies are close~when:near:blast
+fort~when~0~rally when the boss comes~when:boss:rally
+fort~when~0~upgrade bravo when you can~when:able:build:Bravo|when:able:upgrade:Bravo
+fort~when~0~call the next wave once the field is clear~when:clear:nextwave
+fort~when~1~once theyre all dead sell echo~when:clear:sell:Echo
+fort~when~1~when enemies get near drop the airstrike~when:near:blast
+fort~when~1~sell charlie whenever you feel like it~refuse|ask
+fort~when~1~build on delta if it rains~refuse|ask

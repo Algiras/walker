@@ -1,0 +1,9 @@
+/// The numeric core of the order model: hashed n-grams and one small layer. No host imports.
+Package {
+    name: "commands"
+    version: "0.1.0"
+    src: "."
+    entry: "commands.root"
+    caps: []
+    ffi: Ffi { symbols: ["cm_*"] }
+}

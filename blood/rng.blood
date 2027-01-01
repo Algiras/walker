@@ -1,0 +1,22 @@
+/// mulberry32, so a seed gives the same game everywhere.
+namespace walker
+
+@derive(Copy)
+pub struct Rng { state: u32 }
+
+pub fn Rng.new(seed: u32) -> Rng { Rng { state: seed } }
+
+/// The next number in [0, 1).
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> f64 {
+    r.state += 0x6d2b79f5
+    let t: u32 = r.state
+    t = (t ^ (t >> 15)) * (t | 1)
+    t ^= t + (t ^ (t >> 7)) * (t | 61)
+    (t ^ (t >> 14)).to_f64() / 4294967296.0
+}
+
+/// A whole number from `lo` to `hi`, both included.
+pub fn Rng.int(mut r: Rng, lo: i64, hi: i64) -> i64 requires lo <= hi ensures { n => n >= lo && n <= hi } {
+    lo + std.f64.floor(r.next() * (hi - lo + 1).to_f64()).to_i64()
+}

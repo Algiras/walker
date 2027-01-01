@@ -1,0 +1,916 @@
+/// The game state and how it moves forward in fixed steps. Presentation words live in TypeScript.
+namespace walker
+
+pub const ARRIVE: f64 = 0.15
+pub const NUDGE: f64 = 3.0
+pub const HISTORY: u64 = 30
+
+@derive(Copy)
+pub struct Enemy {
+    id: u32
+    /// The label drawn on it: 1, 2, 3 in spawn order within a wave.
+    num: u32
+    kind: EnemyKind
+    d: f64
+    hp: f64
+    max_hp: f64
+    speed: f64
+    reward: i64
+    /// Slowed while the clock is before this.
+    chilled: f64
+    /// Drawn lit while above zero.
+    flash: f64
+}
+
+@derive(Copy)
+pub struct Tower {
+    /// Index of the pad it stands on.
+    pad: u64
+    kind: TowerKind
+    level: Level
+    cd: f64
+    spent: i64
+}
+
+@derive(Copy)
+pub struct Beam { from: Point, to: Point, ttl: f64, source: Source }
+
+@derive(Copy, Eq)
+pub enum Source { Hero, Arrow, Cannon, Frost }
+
+@derive(Copy, Eq)
+pub enum Mode { Nearest, Strongest, Weakest, First, Last, Number, Rank }
+
+/// What the hero does on arriving at a pad.
+@derive(Copy)
+pub enum Job { Nothing, Build { pad: u64, tower: TowerKind }, Upgrade { pad: u64 }, Sell { pad: u64 } }
+
+@derive(Copy)
+pub enum Order {
+    Idle
+    Move { to: Point, label: u32, job: Job }
+    Patrol { to_base: bool }
+    /// `target` is the enemy id being chased, 0 before one is picked.
+    Attack { mode: Mode, n: u32, target: u32 }
+}
+
+@derive(Copy)
+pub enum Dir { Left, Right, Up, Down }
+
+@derive(Copy)
+pub enum Place { Pad { pad: u64 }, Base, Spawn, Point { at: Point } }
+
+@derive(Copy)
+pub enum Cmd {
+    Hold
+    Move { to: Place }
+    Nudge { dir: Dir }
+    Patrol
+    Attack { mode: Mode, n: u32 }
+    Build { pad: u64, tower: TowerKind }
+    Upgrade { pad: u64 }
+    Sell { pad: u64 }
+    Blast
+    Rally
+    Choose { slot: u64 }
+    Pause
+    Resume
+    Speed { fast: bool }
+    NextWave
+    Undo
+}
+
+/// Why a command cannot go ahead.
+@derive(Copy, Eq)
+pub enum Refusal {
+    Fallen
+    NoEnemies
+    NoSuchEnemy { n: u32 }
+    OnlyEnemies { count: u64 }
+    NoPad
+    Occupied { pad: u64 }
+    CannotBuild { cost: i64 }
+    NothingToUpgrade { pad: u64 }
+    MaxLevel { pad: u64 }
+    CannotUpgrade { cost: i64 }
+    NothingToSell { pad: u64 }
+    WaveArriving
+    AlreadyPaused
+    NotPaused
+    NothingToUndo
+    CannotTakeBack { refund: i64 }
+    Recharging { seconds: i64 }
+    NoEnemyInReach
+    NoTowerInReach
+    NothingToChoose
+    NoMoreWaves
+}
+
+/// What came of a command that went ahead.
+@derive(Copy)
+pub enum Done {
+    Ordered
+    Called { wave: u32, bonus: i64 }
+    Cancelled { tag: u32 }
+    Unbuilt { pad: u64, refund: i64 }
+    Downgraded { pad: u64, level: u32, refund: i64 }
+    Restored { pad: u64, level: u32 }
+    Hit { count: u64 }
+    Rallied { count: u64 }
+    Chose { perk: Perk }
+}
+
+/// Something worth telling the player.
+@derive(Copy)
+pub enum Event {
+    Wave { n: u32 }
+    Reached
+    BaseHit
+    Lost
+    Built { pad: u64 }
+    Upgraded { pad: u64, level: u32 }
+    Sold { pad: u64, value: i64 }
+    Refused { why: Refusal }
+    Shot { source: Source }
+    Killed { kind: EnemyKind }
+    Blasted
+    Rallied
+    /// A waiting order was carried out.
+    Followed { tag: u32 }
+    Cleared { wave: u32, bonus: i64 }
+    Offered
+    Won
+}
+
+@derive(Copy)
+pub enum Change {
+    Ordered { previous: Order, tag: u32 }
+    Built { pad: u64, cost: i64 }
+    Upgraded { pad: u64, cost: i64 }
+    Sold { pad: u64, tower: TowerKind, level: u32, spent: i64, refund: i64 }
+    Stood { tag: u32 }
+}
+
+@derive(Copy)
+pub struct Spawn { at: f64, kind: EnemyKind, wave: u32 }
+
+@derive(Copy, Eq)
+pub enum Outcome { Playing, Lost, Won }
+
+@derive(Copy)
+pub struct Hero {
+    pos: Point
+    cd: f64
+    shake: f64
+    order: Order
+    /// Whether an idle hero may move to meet enemies. Being told to hold turns it off.
+    guard: bool
+    /// Where it returns to when the enemies it went after are gone.
+    post: Point
+    /// The id of the enemy it chose to go after by itself, 0 for none.
+    chosen: u32
+}
+
+pub struct Game {
+    map: GameMap
+    rng: Rng
+    enemies: Vec<Enemy>
+    towers: Vec<Tower>
+    beams: Vec<Beam>
+    hero: Hero
+    gold: i64
+    base_hp: i64
+    wave: u32
+    time: f64
+    outcome: Outcome
+    paused: bool
+    fast: bool
+    history: Vec<Change>
+    events: Vec<Event>
+    queue: Vec<Spawn>
+    wave_timer: f64
+    last_hit_call: f64
+    next_id: u32
+    next_num: u32
+    /// Decided by the seed alone, so the next one can be shown.
+    waves: Vec<Wave>
+    cleared: u32
+    perks: u32
+    offered: Option<[Perk; 3]>
+    offers: Rng
+    blast_wait: f64
+    rally_wait: f64
+    rally_left: f64
+    rally_at: Point
+    sparks: Sparks
+    standing: Vec<Standing>
+    perks_on: bool
+    curve: f64
+}
+
+pub fn Game.new(seed: u32) -> Game { Game.start(free_play(seed)) }
+
+pub fn Game.start(move setup: Setup) -> Game {
+    let seed = setup.seed
+    let map = GameMap.generate(seed)
+    let pos = map.base()
+    Game {
+        map
+        rng: Rng.new(seed ^ 0x9e3779b9)
+        enemies: []
+        towers: []
+        beams: []
+        hero: Hero { pos, cd: 0.0, shake: 0.0, order: .Idle, guard: true, post: pos, chosen: 0 }
+        gold: setup.gold
+        base_hp: setup.health
+        wave: 0
+        time: 0.0
+        outcome: .Playing
+        paused: false
+        fast: false
+        history: []
+        events: []
+        queue: []
+        wave_timer: FIRST_COUNTDOWN
+        last_hit_call: -10.0
+        next_id: 1
+        next_num: 1
+        waves: setup.waves
+        perks_on: setup.perks
+        curve: setup.curve
+        standing: []
+        cleared: 0
+        perks: 0
+        offered: .None
+        offers: Rng.new(seed ^ 0x2545f491)
+        blast_wait: 0.0
+        rally_wait: 0.0
+        rally_left: 0.0
+        rally_at: pos
+        sparks: Sparks.new()
+    }
+}
+
+pub fn Game.enemy_pos(g: Game, e: Enemy) -> Point { g.map.point_at(e.d) }
+
+pub fn Game.tower_on(g: Game, pad: u64) -> Option<u64> {
+    for i in 0..g.towers.len() {
+        if g.towers[i].pad == pad { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Game.add_tower(mut g: Game, pad: u64, tower: TowerKind, level: Level) {
+    let spent = tower_rules(tower).cost
+    for l in 1..level {
+        spent += upgrade_cost(tower, l) ?? 0
+    }
+    g.towers.push(Tower { pad, kind: tower, level, cd: 0.0, spent })
+}
+
+pub fn Game.wave_count(g: Game) -> u32 { g.waves.len().to_u32() }
+
+pub fn Game.has(g: Game, p: Perk) -> bool { g.perks & perk_bit(p) != 0 }
+
+/// Whether anything is still coming or walking.
+pub fn Game.is_clear(g: Game) -> bool { g.queue.is_empty() && g.enemies.is_empty() }
+
+/// What calling the next wave now would pay: more for calling while enemies are still about.
+pub fn Game.call_bonus(g: Game) -> i64 {
+    if g.is_clear() { std.f64.ceil(std.f64.max(0.0, g.wave_timer) * 2.0).to_i64() } else { 16 + g.wave.to_i64() * 3 }
+}
+
+pub fn Game.score(g: Game) -> i64 {
+    g.cleared.to_i64() * 100 + std.num.max(0i64, g.base_hp) * 25 + if g.outcome == .Won { 500 + g.gold } else { 0 }
+}
+
+/// Takes out the item at `i`, keeping the order of the rest.
+pub fn remove_at<T>(mut v: Vec<T>, i: u64) {
+    try { let _ = v.remove(i)? } catch { std.NotFound { .. } => {} }
+}
+
+// --- targets -------------------------------------------------------------------------------------
+
+/// How much an enemy is preferred under a mode: the smallest wins, the earliest on a tie.
+fn Game.rank_of(g: Game, mode: Mode, e: Enemy) -> f64 {
+    match mode {
+        .First => -e.d
+        .Last => e.d
+        .Strongest => -e.hp
+        .Weakest => e.hp
+        .Nearest => g.hero.pos.dist(g.enemy_pos(e))
+        .Number | .Rank => 0.0
+    }
+}
+
+/// Where the chosen enemy is in `enemies`.
+pub fn Game.pick(g: Game, mode: Mode, n: u32) -> Option<u64> {
+    if g.enemies.is_empty() { return .None }
+    match mode {
+        .Number => {
+            for i in 0..g.enemies.len() {
+                if g.enemies[i].num == n { return .Some(i) }
+            }
+            .None
+        }
+        .Rank => g.nth_from_front(n)
+        _ => {
+            let best: u64 = 0
+            for i in 1..g.enemies.len() {
+                if g.rank_of(mode, g.enemies[i]) < g.rank_of(mode, g.enemies[best]) { best = i }
+            }
+            .Some(best)
+        }
+    }
+}
+
+fn Game.nth_from_front(g: Game, n: u32) -> Option<u64> {
+    let n = std.num.max(n, 1).to_u64()
+    if n > g.enemies.len() { return .None }
+    for i in 0..g.enemies.len() {
+        let ahead: u64 = 0
+        for j in 0..g.enemies.len() {
+            let d = g.enemies[j].d
+            if d > g.enemies[i].d || (d == g.enemies[i].d && j < i) { ahead += 1 }
+        }
+        if ahead == n - 1 { return .Some(i) }
+    }
+    .None
+}
+
+// --- commands ------------------------------------------------------------------------------------
+
+/// Fails with the reason a command cannot go ahead, without changing anything.
+pub fn Game.check(g: Game, c: Cmd) fails { Refusal } {
+    // Once the game is over only pausing is left.
+    if g.outcome != .Playing && !(c is .Pause || c is .Resume) { fail Refusal.Fallen }
+    match c {
+        .Attack { mode, n } => {
+            if g.enemies.is_empty() { fail Refusal.NoEnemies }
+            if mode == .Number && g.pick(.Number, n).is_none() { fail Refusal.NoSuchEnemy { n } }
+            if mode == .Rank && g.pick(.Rank, n).is_none() { fail Refusal.OnlyEnemies { count: g.enemies.len() } }
+        }
+        .Build { pad, tower } => {
+            if pad >= g.map.pads.len() { fail Refusal.NoPad }
+            if g.tower_on(pad).is_some() { fail Refusal.Occupied { pad } }
+            let cost = tower_rules(tower).cost
+            if g.gold < cost { fail Refusal.CannotBuild { cost } }
+        }
+        .Upgrade { pad } => {
+            let .Some(i) = g.tower_on(pad) else { fail Refusal.NothingToUpgrade { pad } }
+            let .Some(cost) = upgrade_cost(g.towers[i].kind, g.towers[i].level) else { fail Refusal.MaxLevel { pad } }
+            if g.gold < cost { fail Refusal.CannotUpgrade { cost } }
+        }
+        .Sell { pad } => if g.tower_on(pad).is_none() { fail Refusal.NothingToSell { pad } }
+        .Move { to } => {
+            if to is .Pad { pad } && pad >= g.map.pads.len() { fail Refusal.NoPad }
+        }
+        .NextWave => {
+            if !g.queue.is_empty() { fail Refusal.WaveArriving }
+            if g.wave >= g.wave_count() { fail Refusal.NoMoreWaves }
+        }
+        .Blast => {
+            if g.blast_wait > 0.0 { fail Refusal.Recharging { seconds: std.f64.ceil(g.blast_wait).to_i64() } }
+            if g.count_near(g.hero.pos, BLAST_RADIUS) == 0 { fail Refusal.NoEnemyInReach }
+        }
+        .Rally => {
+            if g.rally_wait > 0.0 { fail Refusal.Recharging { seconds: std.f64.ceil(g.rally_wait).to_i64() } }
+            if g.towers_near(g.hero.pos, RALLY_RADIUS) == 0 { fail Refusal.NoTowerInReach }
+        }
+        .Choose { slot } => if g.offered.is_none() || slot >= 3 { fail Refusal.NothingToChoose }
+        .Pause => if g.paused { fail Refusal.AlreadyPaused }
+        .Resume => if !g.paused { fail Refusal.NotPaused }
+        .Undo => if g.history.is_empty() { fail Refusal.NothingToUndo }
+        .Hold | .Nudge { .. } | .Patrol | .Speed { .. } => {}
+    }
+}
+
+fn Game.order(mut g: Game, o: Order, tag: u32) {
+    g.remember(.Ordered { previous: g.hero.order, tag })
+    g.hero.order = o
+    g.hero.guard = true
+    g.hero.post = g.hero.pos
+}
+
+pub fn Game.remember(mut g: Game, c: Change) {
+    g.history.push(c)
+    if g.history.len() > HISTORY {
+        remove_at(mut g.history, 0)
+    }
+}
+
+pub fn Game.place(g: Game, p: Place) -> (Point, u32) requires (match p { .Pad { pad } => pad < g.map.pads.len(), _ => true }) {
+    match p {
+        .Pad { pad } => (g.map.pads[pad], pad.to_u32())
+        .Base => (g.map.base(), 8)
+        .Spawn => (g.map.spawn(), 9)
+        .Point { at } => (at, 10)
+    }
+}
+
+fn Game.nudged(g: Game, dir: Dir) -> (Point, u32) {
+    let (dx, dy, label): (f64, f64, u32) = match dir {
+        .Left => (-1.0, 0.0, 11)
+        .Right => (1.0, 0.0, 12)
+        .Up => (0.0, -1.0, 13)
+        .Down => (0.0, 1.0, 14)
+    }
+    let x = std.num.clamp(g.hero.pos.x + dx * NUDGE, 0.5, WIDTH.to_f64() - 0.5)
+    let y = std.num.clamp(g.hero.pos.y + dy * NUDGE, 0.5, HEIGHT.to_f64() - 0.5)
+    (Point { x, y }, label)
+}
+
+/// Carries out a command. `tag` is handed back if the order it gives is later undone.
+pub fn Game.count_near(g: Game, at: Point, radius: f64) -> u64 {
+    let n: u64 = 0
+    for e in g.enemies {
+        if at.dist(g.enemy_pos(e)) <= radius { n += 1 }
+    }
+    n
+}
+
+fn Game.towers_near(g: Game, at: Point, radius: f64) -> u64 {
+    let n: u64 = 0
+    for t in g.towers {
+        if at.dist(g.map.pads[t.pad]) <= radius { n += 1 }
+    }
+    n
+}
+
+/// Hurts everything around the hero, through armour.
+fn Game.blast(mut g: Game) -> u64 {
+    g.blast_wait = BLAST_RECHARGE * g.recharge()
+    let at = g.hero.pos
+    let damage = 55.0 + g.wave.to_f64() * 7.0
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < g.enemies.len() {
+        if at.dist(g.enemy_pos(g.enemies[i])) > BLAST_RADIUS {
+            i += 1
+            continue
+        }
+        count += 1
+        if !g.hurt(i, damage) { i += 1 }
+    }
+    g.sparks.ring(at, BLAST_RADIUS, .Fire)
+    g.events.push(.Blasted)
+    count
+}
+
+fn Game.rally(mut g: Game) -> u64 {
+    g.rally_wait = RALLY_RECHARGE * g.recharge()
+    g.rally_left = RALLY_SECONDS
+    g.rally_at = g.hero.pos
+    g.sparks.ring(g.hero.pos, RALLY_RADIUS, .Gold)
+    g.events.push(.Rallied)
+    g.towers_near(g.hero.pos, RALLY_RADIUS)
+}
+
+fn Game.recharge(g: Game) -> f64 { if g.has(.Tactician) { 0.65 } else { 1.0 } }
+
+fn Game.choose(mut g: Game, slot: u64) -> Perk {
+    let three = g.offered ?? [.Masons; 3]
+    let perk = three[slot]
+    g.perks = g.perks | perk_bit(perk)
+    if perk == .Masons { g.base_hp += 6 }
+    g.offered = .None
+    perk
+}
+
+pub fn Game.command(mut g: Game, c: Cmd, tag: u32) -> Done fails { Refusal } {
+    try { g.check(c)? } catch {
+        why => {
+            g.hero.shake = 0.6
+            fail why
+        }
+    }
+    match c {
+        .Hold => {
+            g.standing.clear()
+            g.order(.Idle, tag)
+            g.hero.guard = false
+        }
+        .Attack { mode, n } => g.order(.Attack { mode, n, target: 0 }, tag)
+        .Patrol => g.order(.Patrol { to_base: true }, tag)
+        .Nudge { dir } => {
+            let (to, label) = g.nudged(dir)
+            g.order(.Move { to, label, job: .Nothing }, tag)
+        }
+        .Move { to } => {
+            let (at, label) = g.place(to)
+            g.order(.Move { to: at, label, job: .Nothing }, tag)
+        }
+        .Build { pad, tower } => g.walk_to_pad(pad, .Build { pad, tower }, tag)
+        .Upgrade { pad } => g.walk_to_pad(pad, .Upgrade { pad }, tag)
+        .Sell { pad } => g.walk_to_pad(pad, .Sell { pad }, tag)
+        .Pause => g.paused = true
+        .Resume => g.paused = false
+        .Speed { fast } => g.fast = fast
+        .NextWave => {
+            let bonus = g.call_bonus()
+            g.plan_wave()
+            g.gold += bonus
+            return .Called { wave: g.wave, bonus }
+        }
+        .Blast => return .Hit { count: g.blast() }
+        .Rally => return .Rallied { count: g.rally() }
+        .Choose { slot } => return .Chose { perk: g.choose(slot) }
+        .Undo => return g.undo()?
+    }
+    .Ordered
+}
+
+fn Game.walk_to_pad(mut g: Game, pad: u64, job: Job, tag: u32) {
+    g.order(.Move { to: g.map.pads[pad], label: pad.to_u32(), job }, tag)
+}
+
+/// Takes back the most recent change: an order the hero still has, or a finished build, upgrade or sale.
+pub fn Game.undo(mut g: Game) -> Done fails { Refusal } {
+    while !g.history.is_empty() {
+        let last = g.history.len() - 1
+        let change = g.history[last]
+        if change is .Sold { refund, .. } && g.gold < refund { fail Refusal.CannotTakeBack { refund } }
+        remove_at(mut g.history, last)
+        match change {
+            .Stood { tag } => {
+                g.drop_standing(tag)
+                return .Cancelled { tag }
+            }
+            .Ordered { previous, tag } => {
+                g.hero.guard = true
+                g.hero.post = g.hero.pos
+                g.hero.order = previous
+                return .Cancelled { tag }
+            }
+            .Sold { pad, tower, level, spent, refund } => {
+                g.gold -= refund
+                g.add_tower(pad, tower, Level(level))
+                g.towers[g.towers.len() - 1].spent = spent
+                return .Restored { pad, level }
+            }
+            .Built { pad, cost } => {
+                if g.tower_on(pad) is .Some(i) {
+                    remove_at(mut g.towers, i)
+                    g.gold += cost
+                    return .Unbuilt { pad, refund: cost }
+                }
+            }
+            .Upgraded { pad, cost } => {
+                if g.tower_on(pad) is .Some(i) {
+                    let level = g.towers[i].level - 1
+                    g.towers[i].level = Level(level)
+                    g.towers[i].spent -= cost
+                    g.gold += cost
+                    return .Downgraded { pad, level, refund: cost }
+                }
+            }
+        }
+    }
+    fail Refusal.NothingToUndo
+}
+
+/// The hero has reached the pad: check again, then pay and build.
+fn Game.finish(mut g: Game, job: Job) {
+    let c: Cmd = match job {
+        .Nothing => return
+        .Build { pad, tower } => .Build { pad, tower }
+        .Upgrade { pad } => .Upgrade { pad }
+        .Sell { pad } => .Sell { pad }
+    }
+    try { g.check(c)? } catch {
+        why => {
+            g.hero.shake = 0.6
+            g.events.push(.Refused { why })
+            return
+        }
+    }
+    match job {
+        .Build { pad, tower } => {
+            let cost = tower_rules(tower).cost
+            g.gold -= cost
+            g.add_tower(pad, tower, Level(1))
+            g.remember(.Built { pad, cost })
+            g.events.push(.Built { pad })
+        }
+        .Upgrade { pad } => {
+            let i = g.tower_on(pad) ?? 0
+            let cost = upgrade_cost(g.towers[i].kind, g.towers[i].level) ?? 0
+            let level = g.towers[i].level + 1
+            g.gold -= cost
+            g.towers[i].spent += cost
+            g.towers[i].level = Level(level)
+            g.remember(.Upgraded { pad, cost })
+            g.events.push(.Upgraded { pad, level })
+        }
+        .Sell { pad } => {
+            let i = g.tower_on(pad) ?? 0
+            let t = g.towers[i]
+            let value = sell_value(t.spent)
+            g.gold += value
+            g.remember(.Sold { pad, tower: t.kind, level: t.level, spent: t.spent, refund: value })
+            remove_at(mut g.towers, i)
+            g.events.push(.Sold { pad, value })
+        }
+        .Nothing => {}
+    }
+}
+
+// --- time ----------------------------------------------------------------------------------------
+
+/// Queues the next wave. Numbers carry on from the highest still on the field.
+fn Game.plan_wave(mut g: Game) {
+    g.wave += 1
+    g.wave_timer = COUNTDOWN
+    let top: u32 = 0
+    for e in g.enemies { top = std.num.max(top, e.num) }
+    g.next_num = 1 + top
+    let wave = g.waves[(g.wave - 1).to_u64()]
+    let at = g.time
+    let groups: [Group; 3] = [wave.first, wave.second, wave.third]
+    for group in groups {
+        for _ in 0..group.count {
+            g.queue.push(Spawn { at, kind: group.kind, wave: g.wave })
+            at += enemy_rules(group.kind).gap
+        }
+    }
+    g.events.push(.Wave { n: g.wave })
+}
+
+fn Game.spawn(mut g: Game, next: Spawn) {
+    let r = enemy_rules(next.kind)
+    let hp = std.f64.floor(r.health * toughness(next.wave, g.curve) + 0.5)
+    g.enemies.push(Enemy {
+        id: g.next_id, num: g.next_num, kind: next.kind, d: 0.0, hp, max_hp: hp, speed: r.speed
+        reward: r.reward, chilled: 0.0, flash: 0.0
+    })
+    g.next_id += 1
+    g.next_num += 1
+}
+
+pub fn Game.step(mut g: Game, dt: f64) {
+    g.hero.shake = std.f64.max(0.0, g.hero.shake - dt)
+    if g.paused { return }
+    g.sparks.fly(dt.to_f32())
+    if g.outcome != .Playing { return }
+    g.time += dt
+    g.blast_wait = std.f64.max(0.0, g.blast_wait - dt)
+    g.rally_wait = std.f64.max(0.0, g.rally_wait - dt)
+    g.rally_left = std.f64.max(0.0, g.rally_left - dt)
+
+    if g.is_clear() && g.wave < g.wave_count() {
+        g.wave_timer -= dt
+        if g.wave_timer <= 0.0 { g.plan_wave() }
+    }
+    while !g.queue.is_empty() && g.queue[0].at <= g.time {
+        let next = g.queue[0]
+        remove_at(mut g.queue, 0)
+        g.spawn(next)
+    }
+
+    g.march(dt)
+    if g.base_hp <= 0 {
+        g.outcome = .Lost
+        g.events.push(.Lost)
+        return
+    }
+    g.follow_standing()
+    g.fire_towers(dt)
+    g.step_hero(dt)
+    let i: u64 = 0
+    while i < g.beams.len() {
+        g.beams[i].ttl -= dt
+        if g.beams[i].ttl > 0.0 { i += 1 } else { remove_at(mut g.beams, i) }
+    }
+    if g.is_clear() && g.wave > g.cleared { g.wave_cleared() }
+}
+
+/// Pays for a wave that is gone, and after every third one offers a perk.
+fn Game.wave_cleared(mut g: Game) {
+    g.cleared = g.wave
+    let bonus = 12 + g.wave.to_i64() * 2
+    g.gold += bonus
+    g.events.push(.Cleared { wave: g.wave, bonus })
+    if g.wave >= g.wave_count() {
+        g.outcome = .Won
+        g.events.push(.Won)
+    } else if g.perks_on && g.wave % 3 == 0 && g.offered.is_none() {
+        g.offered = .Some(offer(mut g.offers, g.perks))
+        g.events.push(.Offered)
+    }
+}
+
+fn Game.march(mut g: Game, dt: f64) {
+    let deep = g.has(.Permafrost)
+    for e in mut g.enemies {
+        e.flash = std.f64.max(0.0, e.flash - dt)
+        let factor: f64 = 1.0
+        if e.chilled > g.time {
+            let slow = if deep { 0.65 } else { 0.5 }
+            factor = 1.0 - if e.kind == .Boss { slow * 0.5 } else { slow }
+        }
+        e.d += e.speed * factor * dt
+    }
+    let i: u64 = 0
+    while i < g.enemies.len() {
+        if g.enemies[i].d < g.map.length {
+            i += 1
+            continue
+        }
+        let bite = enemy_rules(g.enemies[i].kind).bite
+        remove_at(mut g.enemies, i)
+        g.base_hp = std.num.max(0i64, g.base_hp - bite)
+        g.sparks.burst(g.map.base(), 14, .Red)
+        g.events.push(.Reached)
+        if g.time - g.last_hit_call > 8.0 {
+            g.last_hit_call = g.time
+            g.events.push(.BaseHit)
+        }
+    }
+}
+
+/// The enemy furthest along within `range` of `from`; with `warm`, only those not slowed yet.
+fn Game.front_within(g: Game, from: Point, range: f64, warm: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..g.enemies.len() {
+        if from.dist(g.enemy_pos(g.enemies[i])) > range { continue }
+        if warm && g.enemies[i].chilled > g.time { continue }
+        if best is .Some(b) && g.enemies[i].d <= g.enemies[b].d { continue }
+        best = .Some(i)
+    }
+    best
+}
+
+fn Game.fire_towers(mut g: Game, dt: f64) {
+    for k in 0..g.towers.len() {
+        let t = g.towers[k]
+        let from = g.map.pads[t.pad]
+        let rallied = g.rally_left > 0.0 && g.rally_at.dist(from) <= RALLY_RADIUS
+        g.towers[k].cd -= if rallied { dt * 2.0 } else { dt }
+        if g.towers[k].cd > 0.0 { continue }
+        let range = tower_range(t.kind, t.level)
+        let target = g.front_within(from, range, false)
+        // A frost tower spreads its chill before it repeats itself.
+        if t.kind == .Frost && g.front_within(from, range, true) is .Some(i) { target = .Some(i) }
+        if target is .Some(i) {
+            g.shoot(from, i, t)
+            g.towers[k].cd = tower_rules(t.kind).cooldown
+        }
+    }
+}
+
+fn Game.shoot(mut g: Game, from: Point, i: u64, t: Tower) {
+    let rules = tower_rules(t.kind)
+    let damage = rules.damage * (1.0 + (t.level - 1).to_f64() * 0.75)
+    let to = g.enemy_pos(g.enemies[i])
+    let source: Source = match t.kind { .Arrow => .Arrow, .Cannon => .Cannon, .Frost => .Frost }
+    g.beams.push(Beam { from, to, ttl: 0.12, source })
+    g.events.push(.Shot { source })
+    match t.kind {
+        .Arrow => g.strike(i, if g.has(.Fletching) { damage * 1.4 } else { damage })
+        .Frost => {
+            g.enemies[i].chilled = g.time + if g.has(.Permafrost) { 2.4 } else { 1.5 }
+            g.sparks.burst(to, 4, .Ice)
+            g.strike(i, damage)
+        }
+        .Cannon => {
+            let radius = if g.has(.Shrapnel) { rules.splash * 1.5 } else { rules.splash }
+            g.sparks.burst(to, 10, .Fire)
+            let k: u64 = 0
+            while k < g.enemies.len() {
+                if to.dist(g.enemy_pos(g.enemies[k])) > radius {
+                    k += 1
+                    continue
+                }
+                let died = g.hurt(k, after_armour(damage, enemy_rules(g.enemies[k].kind).armour))
+                if !died { k += 1 }
+            }
+        }
+    }
+}
+
+/// One hit that armour can blunt.
+fn Game.strike(mut g: Game, i: u64, damage: f64) {
+    let _ = g.hurt(i, after_armour(damage, enemy_rules(g.enemies[i].kind).armour))
+}
+
+/// Takes health off the enemy at `i` and says whether that removed it.
+fn Game.hurt(mut g: Game, i: u64, damage: f64) -> bool {
+    g.enemies[i].hp -= damage
+    g.enemies[i].flash = 0.12
+    if g.enemies[i].hp > 0.0 { return false }
+    // Gone at once, so a second shooter in the same step cannot be paid for it again.
+    let e = g.enemies[i]
+    g.gold += if g.has(.Bounty) { (e.reward * 13 + 9) / 10 } else { e.reward }
+    g.sparks.burst(g.enemy_pos(e), if e.kind == .Boss { 60u64 } else { 8u64 }, .Blood)
+    g.events.push(.Killed { kind: e.kind })
+    remove_at(mut g.enemies, i)
+    true
+}
+
+fn Game.index_of(g: Game, id: u32) -> Option<u64> {
+    for i in 0..g.enemies.len() {
+        if g.enemies[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+fn Game.step_hero(mut g: Game, dt: f64) {
+    g.hero.cd -= dt
+    let focus: Option<u64> = .None
+    match g.hero.order {
+        .Attack { mode, n, target } => {
+            focus = g.index_of(target)
+            if focus.is_none() && (mode == .Number || mode == .Rank) && target != 0 {
+                g.hero.order = .Idle
+            } else {
+                if focus.is_none() { focus = g.pick(mode, n) }
+                if focus is .Some(i) {
+                    g.hero.order = .Attack { mode, n, target: g.enemies[i].id }
+                    let p = g.enemy_pos(g.enemies[i])
+                    if g.hero.pos.dist(p) > HERO_RANGE * 0.9 { g.walk(p, dt) }
+                }
+            }
+        }
+        .Patrol { to_base } => {
+            let goal = if to_base { g.map.base() } else { g.map.spawn() }
+            if g.hero.pos.dist(goal) <= ARRIVE { g.hero.order = .Patrol { to_base: !to_base } } else { g.walk(goal, dt) }
+        }
+        .Move { to, job, .. } => {
+            if g.hero.pos.dist(to) <= ARRIVE {
+                g.hero.order = .Idle
+                g.hero.post = g.hero.pos
+                g.finish(job)
+            } else {
+                g.walk(to, dt)
+            }
+        }
+        .Idle => g.keep_watch(dt)
+    }
+    if !(g.hero.order is .Idle) { g.hero.chosen = 0 }
+    if g.hero.cd > 0.0 { return }
+    let near = focus is .Some(i) && g.hero.pos.dist(g.enemy_pos(g.enemies[i])) <= HERO_RANGE
+    let target = if near { focus } else { g.front_within(g.hero.pos, HERO_RANGE, false) }
+    if target is .Some(i) {
+        g.beams.push(Beam { from: g.hero.pos, to: g.enemy_pos(g.enemies[i]), ttl: 0.12, source: .Hero })
+        g.strike(i, if g.has(.Veteran) { HERO_DAMAGE * 1.6 } else { HERO_DAMAGE })
+        g.hero.cd = HERO_COOLDOWN
+    }
+}
+
+/// With no order, the hero picks for itself: meet the leading enemy near its post, or go back there.
+fn Game.keep_watch(mut g: Game, dt: f64) {
+    g.hero.chosen = 0
+    if !g.hero.guard { return }
+    if g.front_within(g.hero.post, GUARD_RADIUS, false) is .Some(i) {
+        g.hero.chosen = g.enemies[i].id
+        let p = g.enemy_pos(g.enemies[i])
+        if g.hero.pos.dist(p) <= HERO_RANGE * 0.9 { return }
+        let reach = std.f64.min(1.0, LEASH / std.f64.max(g.hero.post.dist(p), 0.001))
+        g.walk(Point { x: g.hero.post.x + (p.x - g.hero.post.x) * reach, y: g.hero.post.y + (p.y - g.hero.post.y) * reach }, dt)
+    } else if g.hero.pos.dist(g.hero.post) > ARRIVE {
+        g.walk(g.hero.post, dt)
+    }
+}
+
+fn Game.walk(mut g: Game, to: Point, dt: f64) {
+    let d = g.hero.pos.dist(to)
+    if d == 0.0 { return }
+    let s = std.f64.min(d, HERO_SPEED * dt)
+    g.hero.pos.x += (to.x - g.hero.pos.x) / d * s
+    g.hero.pos.y += (to.y - g.hero.pos.y) / d * s
+}
+
+// --- how good a pad is ---------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct PadStats {
+    level: u32
+    /// Tiles of path within a tower's range.
+    coverage: f64
+    /// Where along the path that is, from 0 at the spawn to 1 at the base.
+    progress: f64
+    threat: u64
+}
+
+pub fn Game.pad_stats(g: Game, pad: u64) -> PadStats requires pad < g.map.pads.len() {
+    let at = g.map.pads[pad]
+    let level: u32 = if g.tower_on(pad) is .Some(i) { g.towers[i].level } else { 0u32 }
+    let kind: TowerKind = if g.tower_on(pad) is .Some(i) { g.towers[i].kind } else { .Arrow }
+    let range = tower_range(kind, std.num.max(level, 1))
+    let covered: f64 = 0.0
+    let mid: f64 = 0.0
+    let d: f64 = 0.0
+    while d <= g.map.length {
+        if at.dist(g.map.point_at(d)) <= range {
+            covered += 0.25
+            mid += d * 0.25
+        }
+        d += 0.25
+    }
+    let threat: u64 = 0
+    for e in g.enemies {
+        if at.dist(g.enemy_pos(e)) <= range { threat += 1 }
+    }
+    let progress = if covered > 0.0 { mid / covered / g.map.length } else { 0.5 }
+    PadStats { level, coverage: covered, progress, threat }
+}

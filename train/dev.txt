@@ -1,0 +1,115 @@
+# Development orders: used to pick the model and to calibrate its confidence. Not training data, not the evaluation set.
+build~assemble a tower at alpha
+build~i need a gun emplacement on charlie
+build~throw up a tower at delta
+build~install a cannon at bravo
+build~a frost tower would be nice on echo
+build~could you arrange a tower for pad 3
+build~we want a defence post on foxtrot
+build~get a new one going at pad 2
+upgrade~enhance tower 3
+upgrade~make charlie more powerful
+upgrade~tower 2 could use a better gun
+upgrade~invest in alpha
+upgrade~bump echo up a level
+upgrade~can you power up bravo
+sell~trade in tower 4
+sell~abandon the tower on delta
+sell~i no longer want charlie
+sell~turn bravo back into gold
+sell~knock tower 2 over
+sell~clear out pad 5
+defend~our defence is thin
+defend~things are getting through help us out
+defend~secure the home base
+defend~keep them off our headquarters
+defend~we have money so put it to work on towers
+defend~block them right where they appear
+move~travel to echo
+move~meet me at bravo
+move~your presence is required at delta
+move~dash back to the headquarters
+move~wander to where the monsters appear
+move~take up a position by charlie
+nudge~slide over to the left
+nudge~inch to the right
+nudge~drift down a bit
+patrol~make regular trips along the trail
+patrol~keep marching from one end to the other
+patrol~guard the road by walking it
+attack_nearest~shoot whoever is beside you
+attack_nearest~swing at the closest creature
+attack_nearest~start blasting at those monsters next to you
+attack_strongest~concentrate fire on the biggest threat
+attack_strongest~bring down the armoured one
+attack_strongest~the huge brute is your priority
+attack_weakest~finish the injured one
+attack_weakest~pick on the frail one
+attack_weakest~clean up the ones with little health
+attack_first~stop the one that is almost at our gate
+attack_first~go for whoever is leading
+attack_last~catch the slowpoke at the back
+attack_last~deal with the one trailing behind
+attack_pick~monster number _num is yours
+attack_pick~eliminate enemy 4
+attack_pick~murder the third one
+hold~cease what you are doing
+hold~remain where you are
+hold~quit moving
+hold~sit tight
+hold~that is enough stand still
+undo~i take it back
+undo~that was a mistake reverse it
+undo~restore things as they were before
+undo~cancel my last order
+repeat~once again please
+repeat~carry out that order a second time
+repeat~same as before
+pause~hang on stop the game for a moment
+pause~suspend the match
+pause~i need a break from the game
+resume~back to the action
+resume~start the game up again
+resume~we can go on now
+fast~accelerate
+fast~make time pass quicker
+fast~the game is too sluggish
+slow~decelerate the game
+slow~this is too rapid
+slow~return to regular pace
+nextwave~summon the next group
+nextwave~let the following wave begin
+nextwave~i am ready send them
+preview~what is coming after this
+preview~show me the upcoming enemies
+preview~what should i expect next
+blast~drop a bomb
+blast~use your special attack
+blast~call in an air strike
+rally~inspire the towers
+rally~give the towers a morale surge
+rally~everyone fire faster rally now
+choose~i will take the second option
+choose~select number _num
+choose~give me the first perk
+none~good morning
+none~the weather is awful
+none~where did i put my glasses
+none~i love pancakes
+none~is this recording
+none~let me think about it
+none~that was funny
+none~my internet is slow today
+none~the kids are shouting again
+none~can you believe the price of fuel
+none~we should paint the kitchen
+none~call me back later
+none~i have a meeting at noon
+none~nothing much just looking
+none~wow okay
+none~don't sell alpha
+none~please never pause the game
+none~build a tower when you have enough money
+none~attack once they reach the middle
+none~if the base gets hit sell bravo
+none~after the wave ends upgrade echo

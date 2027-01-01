@@ -19,11 +19,11 @@ const CENTER = { x: 9, y: 5.5 };
 
 export const SCENARIOS = {
   /** Seed 7, one tower on the second pad, a wave walking in. The state the Try-saying examples are written for. */
-  midgame: { seed: 7, towers: [{ pad: 1, level: 1 }], gold: 100, warmup: 9, last: { kind: "attack", mode: "nearest" } },
+  midgame: { seed: 7, towers: [{ pad: 1, level: 1 }], gold: 100, warmup: 15, last: { kind: "attack", mode: "nearest" } },
   /** Seed 21, nothing built yet, nothing on the field. */
   opening: { seed: 21, towers: [], gold: 100, warmup: 0 },
   /** Seed 21, three towers up and gold to spare. */
-  fortified: { seed: 21, towers: [{ pad: 0, level: 1 }, { pad: 2, level: 2 }, { pad: 4, level: 1 }], gold: 200, warmup: 8 },
+  fortified: { seed: 21, towers: [{ pad: 0, level: 1 }, { pad: 2, level: 2 }, { pad: 4, level: 1 }], gold: 200, warmup: 14 },
 } satisfies Record<string, Scenario>;
 
 export type ScenarioName = keyof typeof SCENARIOS;

@@ -1,0 +1,19 @@
+/// What JavaScript calls. A slice crosses as a pointer and an element count.
+namespace commands
+
+@export("cm_score")
+pub fn cm_score(text: [u8], weights: [u8], biases: [f32], scales: [f32], mut out: [f32]) -> u32 {
+    if score(text, weights, biases, scales, mut out) { 1 } else { 0 }
+}
+
+/// Keeps the export in the module: a cdylib only includes what its entry function reaches.
+@export("cm_root")
+pub fn root(run: u32) -> u32 {
+    if run == 1 {
+        let byte: [u8; 1] = [0]
+        let one: [f32; 1] = [0.0]
+        let out: [f32; 1] = [0.0]
+        let _ = cm_score(byte, byte, one, one, mut out)
+    }
+    1
+}

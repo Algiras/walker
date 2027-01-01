@@ -5,3 +5,5 @@ dist
 .vitest
 .cache
 .claude
+train/.venv
+train/data

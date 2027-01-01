@@ -1,0 +1,112 @@
+# Spoken-style orders, as a browser's speech recognition would hand them over: no capitals or punctuation,
+# fillers, self-corrections, mishearings, conditions, and talk where the right answer is "not understood".
+# Never used for training or tuning. scenario~category~heldout~text~accept
+# --- no punctuation, fillers ---
+open~filler~0~um build a tower at alpha~build:Alpha
+open~filler~0~uh can you uh build at bravo~build:Bravo
+fort~filler~0~okay so upgrade charlie~upgrade:Charlie
+fort~filler~0~er sell tower three please~sell:Charlie
+mid~filler~0~right um go to echo~move:Echo
+mid~filler~0~alright attack the strongest one~attack:strongest
+mid~filler~0~yeah pause the game~pause
+quiet~filler~0~okay next wave~nextwave
+fort~filler~0~hmm we need more defense~defend:any
+mid~filler~0~uh patrol the path~patrol
+maxed~filler~0~so um undo that~undo
+paused~filler~0~okay resume~resume
+mid~filler~1~like just get yourself to delta i guess~move:Delta
+fort~filler~1~man just uh take out the big guy~attack:strongest
+open~filler~1~i dunno maybe stick one on echo~build:Echo|ask
+fort~filler~1~come on come on upgrade tower one~upgrade:Alpha
+mid~filler~1~quick quick shoot enemy two~attack:number:2
+broke~filler~1~hey hey stop~hold
+quiet~filler~1~you know what lets go faster~speed:fast
+fort~filler~1~dude sell the echo one~sell:Echo
+# --- self corrections ---
+mid~correction~0~go left no wait right~nudge:right
+mid~correction~0~build at alpha no delta~build:Delta
+fort~correction~0~upgrade charlie actually upgrade echo~upgrade:Echo
+fort~correction~0~sell tower one i mean tower three~sell:Charlie
+mid~correction~0~go to echo sorry go to charlie~move:Charlie
+mid~correction~0~attack the strongest no the weakest~attack:weakest
+mid~correction~0~pause no dont pause~refuse|ask
+fort~correction~0~build on bravo no scratch that on delta~build:Delta
+fort~correction~1~sell alpha wait no keep it~refuse|ask
+mid~correction~1~head up or rather down~nudge:down
+fort~correction~1~tower three no sorry five upgrade it~upgrade:Echo|ask
+open~correction~1~charlie no hang on foxtrot build there~build:Foxtrot|ask
+quiet~correction~1~speed up actually never mind~refuse|ask|undo
+mid~correction~1~retreat no stay where you are~hold
+# --- mishearings ---
+open~heard~0~build a tower at alpha~build:Alpha
+open~heard~0~billed a tower at bravo~build:Bravo
+open~heard~0~build a tower at charley~build:Charlie
+open~heard~0~build a tower add delta~build:Delta
+fort~heard~0~upgrade tower won~upgrade:Alpha
+fort~heard~0~cell tower three~sell:Charlie
+fort~heard~0~up great charlie~upgrade:Charlie
+open~heard~0~go to fox trot~move:Foxtrot
+open~heard~0~go to tower to~move:Bravo
+mid~heard~0~attack enemy for~attack:number:4
+mid~heard~0~attack in the me three~attack:number:3
+mid~heard~0~a tack the nearest~attack:nearest
+fort~heard~0~patrol the past~patrol
+fort~heard~0~on dew that~undo
+quiet~heard~0~next wafe~nextwave|ask
+mid~heard~0~pores the game~pause|ask
+fort~heard~1~sell the tower at echoes~sell:Echo
+mid~heard~1~go too charlie~move:Charlie
+mid~heard~1~goal to alpha~move:Alpha|ask
+fort~heard~1~strengthen brother~upgrade:Bravo|refuse|ask
+fort~heard~1~speed of~speed:fast|refuse|ask
+fort~heard~1~a pack the weakest~attack:weakest
+mid~heard~1~whole position~hold
+fort~heard~1~tee fend the base~defend:base
+# --- conditions: the rewritten game can wait for gold, enemies close, the boss or a clear field; older code cannot ---
+mid~condition~0~sell tower two when the wave is over~when:clear:sell:Bravo|refuse|ask
+mid~condition~0~attack when they get close~when:near:attack:nearest|refuse|ask
+fort~condition~0~upgrade charlie once we have more gold~when:able:upgrade:Charlie|refuse|ask
+quiet~condition~0~build at alpha after the next wave~when:clear:build:Alpha|refuse|ask
+fort~condition~0~if they reach the base go there~refuse|ask
+mid~condition~1~pause if things get bad~refuse|ask
+fort~condition~1~jump when the gap is close~refuse
+mid~condition~1~wait until they are near then strike~refuse|ask|hold
+broke~condition~1~as soon as you can afford it build at alpha~when:able:build:Alpha|refuse|ask
+quiet~condition~1~dont call the wave until i say~refuse|ask|hold
+# --- negations ---
+fort~negation~0~dont sell charlie~refuse|ask
+mid~negation~0~do not pause~refuse|ask
+fort~negation~0~dont attack the strongest~refuse|ask
+mid~negation~1~whatever you do leave tower two alone~refuse|ask|hold
+fort~negation~1~no need to upgrade anything~refuse|ask
+# --- unclear or unrelated ---
+fort~unclear~0~the the the~refuse
+mid~unclear~0~go go~refuse|ask
+mid~unclear~0~tower~refuse|ask
+fort~unclear~0~that one over by the thing~refuse|ask
+mid~unclear~0~can you do the other stuff~refuse|ask
+fort~unclear~0~mm hmm~refuse
+mid~unclear~0~blah blah something something~refuse
+fort~unclear~0~you~refuse
+mid~unclear~0~okay~refuse
+fort~unclear~0~so anyway as i was saying~refuse
+mid~unclear~0~what did he say to you yesterday~refuse
+fort~unclear~0~i need to pick up the kids at four~refuse
+mid~unclear~0~the meeting got moved to three~refuse
+fort~unclear~0~she told me to stop by the store~refuse
+mid~unclear~0~this coffee is way too strong~refuse
+fort~unclear~0~can you turn the music down~refuse|ask
+mid~unclear~0~we should sell the car this summer~refuse
+fort~unclear~1~my phone is about to die~refuse
+mid~unclear~1~did you lock the back door~refuse
+fort~unclear~1~i walked the dog this morning~refuse
+mid~unclear~1~that movie had a great ending~refuse
+fort~unclear~1~put the kettle on would you~refuse
+mid~unclear~1~remind me to call mum~refuse
+fort~unclear~1~he attacked my argument in front of everyone~refuse
+mid~unclear~1~the second one was better than the first~refuse|ask
+fort~unclear~1~we are building a new deck at home~refuse
+mid~unclear~1~im not sure what im supposed to do here~refuse|ask
+fort~unclear~1~asdf jkl qwerty~refuse
+mid~unclear~1~purple monkey dishwasher~refuse
+fort~unclear~1~subtitles by the community~refuse
