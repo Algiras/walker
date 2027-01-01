@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f7f9fa" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1f1f1f" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7285'/%3E%3Ccircle cx='16' cy='16' r='6.5' fill='%23fff'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%231c62c4'/%3E%3C/svg%3E" />
+  <title>Walker</title>
+  <meta name="description" content="A tower-defense game you play only by telling your hero what to do, in writing or aloud. Five levels." />
+  <script type="module" crossorigin src="./assets/index-PmOXRwkD.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/preload-helper-BlMgsXgW.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-CSQcAz2M.css">
+</head>
+<body>
+  <header>
+    <a class="link name" href="https://algiras.github.io/">Algimantas Krasauskas</a>
+    <h1>Walker</h1>
+    <span class="sub">Tell your hero what to do. Write it or say it.</span>
+    <span class="spacer"></span>
+    <a class="link" href="https://github.com/Algiras/walker#models-and-where-they-come-from" target="_blank" rel="noopener">About the models</a>
+    <a class="link" href="https://github.com/Algiras/walker" target="_blank" rel="noopener">GitHub</a>
+    <button id="levelsOpen">Levels</button>
+  </header>
+  <main>
+    <section class="stage">
+      <div class="hud" role="group" aria-label="Game status">
+        <span>Wave <b id="wave">0</b></span>
+        <span>Gold <b id="gold">0</b></span>
+        <span>Base <b id="hp">0</b></span>
+        <span class="order">Hero <b id="order">idle</b></span>
+        <span id="flags" class="flags"></span>
+        <span class="seed" id="seed"></span>
+        <button id="pause" title="Pause or resume (P)" aria-keyshortcuts="P"><span id="pause-icon" aria-hidden="true">⏸</span> <span id="pause-text">Pause</span></button>
+        <button id="speed" aria-pressed="false" aria-label="Double speed ×2" title="Switch between normal and double speed">×2</button>
+      </div>
+      <div class="board">
+        <canvas id="game" role="img" aria-label="Game map" aria-describedby="situation"></canvas>
+        <div id="banner" role="status" hidden>
+          <div class="panel">
+            <strong id="banner-title"></strong>
+            <p id="banner-text"></p>
+            <div class="ctl-row">
+              <button id="next" class="primary">Next level</button>
+              <button id="retry">Try again</button>
+              <button id="toLevels">Levels</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="tip" id="tip">You cannot click the map: your hero only takes orders you write or say. Pads have names and numbers.</p>
+      <p class="sr-only" id="situation"></p>
+    </section>
+    <aside>
+      <div class="card" id="command">
+        <div class="row between"><h2>Your order</h2><span class="engine" id="decider"></span></div>
+        <p class="brief" id="brief"></p>
+        <form id="typed"><input id="text" autocomplete="off" aria-label="Type an order" placeholder="build a tower at Alpha" /><button class="primary">Send</button></form>
+        <div id="voice" hidden>
+          <div class="ctl two">
+            <button id="talk" aria-pressed="false" aria-keyshortcuts="Space">🎙 Talk</button>
+            <span class="note" id="status" role="status">Press Talk, or hold Space, and say one order.</span>
+          </div>
+          <div id="consent" hidden>
+            <p class="note">This browser may send what the microphone hears to its maker to turn it into text.</p>
+            <div class="ctl two"><button id="consent-yes">Use the microphone</button><button id="consent-no">Keep typing</button></div>
+          </div>
+        </div>
+        <p id="empty">Write what your hero should do.</p>
+        <div id="thinking" class="thinking" aria-hidden="true" hidden>
+          <div class="skeleton sk-line w60"></div>
+          <div class="skeleton sk-line w90"></div>
+          <div class="skeleton sk-line w40"></div>
+        </div>
+        <div id="result" hidden>
+          <div id="heard" class="heard"></div>
+          <div id="decision" class="decision"></div>
+          <div id="ranked" class="ranked"></div>
+          <div id="queued" class="queued"></div>
+          <div id="advice" class="advice"></div>
+          <table id="timing"><tbody></tbody></table>
+        </div>
+        <ul id="standing" aria-label="Orders waiting for their moment"></ul>
+        <div class="ctl two">
+          <button id="sound" aria-pressed="true" title="Sound effects and the hero answering aloud"><span id="soundIcon" aria-hidden="true">🔊</span> Sound</button>
+          <button id="setupOpen">Smarter decisions…</button>
+        </div>
+      </div>
+      <details class="card" id="try" open>
+        <summary>Things to say</summary>
+        <p class="hint">Keywords in <b>bold</b> carry the decision.</p>
+        <ul id="examples"></ul>
+      </details>
+      <details class="card">
+        <summary>Log</summary>
+        <div id="log"></div>
+      </details>
+    </aside>
+  </main>
+  <div id="levels" class="scrim" role="dialog" aria-modal="true" aria-labelledby="levels-title">
+    <div class="dialog">
+      <h2 id="levels-title" class="dialog-title">Choose a level</h2>
+      <p class="dialog-text">You command the hero only with words: write an order, or say it.</p>
+      <ol id="level-list"></ol>
+      <div class="dialog-actions"><button id="free">Free play: 15 waves on a new map</button></div>
+    </div>
+  </div>
+  <div id="setup" class="scrim" role="dialog" aria-modal="true" aria-labelledby="setup-title" aria-describedby="setup-text" hidden>
+    <div class="dialog">
+      <h2 id="setup-title" class="dialog-title">Smarter decisions</h2>
+      <p id="setup-text" class="dialog-text">A small model trained for this game reads your orders. It comes with the page. You can download a much larger general model instead. Both run in your browser.</p>
+      <ol class="steps" id="steps" aria-label="Decision model">
+        <li id="step-llm">
+          <div class="step-top"><span>Decisions</span><span class="step-state">Checking…</span></div>
+          <div class="sk-track" role="progressbar" aria-label="Decision model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+          <div class="step-sub">Tev1 0.8B · about 770 MB</div>
+        </li>
+      </ol>
+      <p class="note" id="setup-note" role="status"></p>
+      <details class="about">
+        <summary>About this model</summary>
+        <ul>
+          <li><b>Decisions:</b> Tev1 0.8B by Together AI, fine-tuned from Qwen3.5-0.8B (Apache-2.0); the fine-tune's own license is still being finalized upstream. ONNX export by goldenfox. Downloaded from <a href="https://huggingface.co/goldenfox/tev1-0.8b-decision-onnx" target="_blank" rel="noopener">huggingface.co/goldenfox/tev1-0.8b-decision-onnx</a>.</li>
+          <li><b>Hero voice:</b> synthetic speech recorded in advance with Kokoro-82M (Apache-2.0). It ships with this site.</li>
+          <li><b>Speech to text:</b> your browser's own recognition, where it has one. Nothing to download here.</li>
+          <li><b>As is:</b> these are third-party, partly experimental models. They can misjudge an order, and their authors are not affiliated with this project.</li>
+        </ul>
+      </details>
+      <div class="dialog-actions">
+        <button id="start">Back to the game</button>
+        <button id="load" class="primary">Download and load the model</button>
+      </div>
+    </div>
+  </div>
+  <div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
