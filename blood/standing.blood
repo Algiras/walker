@@ -1,0 +1,72 @@
+/// Orders that wait: "build at Bravo when you can", "blast when three are close". The hero watches for
+/// the moment on its own.
+namespace walker
+
+pub const STANDING: u64 = 6
+
+@derive(Copy, Eq)
+pub enum When {
+    /// As soon as the order can be carried out at all.
+    Able
+    /// This many enemies are within a blast of the hero.
+    Near { count: u64 }
+    /// A boss is on the field.
+    Boss
+    /// The field is empty between waves.
+    Clear
+}
+
+@derive(Copy)
+pub struct Standing {
+    when: When
+    cmd: Cmd
+    /// Handed back to the page so it can name the order.
+    tag: u32
+}
+
+/// An ability order stays and fires again; anything else is done once.
+fn repeats(c: Cmd) -> bool { c is .Blast || c is .Rally }
+
+fn Game.is_time(g: Game, when: When) -> bool {
+    match when {
+        .Able => true
+        .Near { count } => g.count_near(g.hero.pos, BLAST_RADIUS) >= count
+        .Boss => {
+            for e in g.enemies {
+                if e.kind == .Boss { return true }
+            }
+            false
+        }
+        .Clear => g.wave > 0 && g.is_clear()
+    }
+}
+
+/// Keeps the order for later. The oldest makes room when there are too many.
+pub fn Game.stand(mut g: Game, when: When, cmd: Cmd, tag: u32) {
+    if g.standing.len() >= STANDING { remove_at(mut g.standing, 0) }
+    g.standing.push(Standing { when, cmd, tag })
+    g.remember(.Stood { tag })
+}
+
+pub fn Game.drop_standing(mut g: Game, tag: u32) {
+    for i in 0..g.standing.len() {
+        if g.standing[i].tag == tag {
+            remove_at(mut g.standing, i)
+            return
+        }
+    }
+}
+
+/// Carries out the first waiting order whose time has come. The hero finishes a job it has started first.
+pub fn Game.follow_standing(mut g: Game) {
+    if g.hero.order is .Move { job, .. } && !(job is .Nothing) { return }
+    for i in 0..g.standing.len() {
+        let s = g.standing[i]
+        if !g.is_time(s.when) { continue }
+        try { g.check(s.cmd)? } catch { _ => continue }
+        if !repeats(s.cmd) { remove_at(mut g.standing, i) }
+        try { let _ = g.command(s.cmd, s.tag)? } catch { _ => {} }
+        g.events.push(.Followed { tag: s.tag })
+        return
+    }
+}

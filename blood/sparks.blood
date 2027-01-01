@@ -1,0 +1,79 @@
+/// Sparks for hits, deaths and abilities. Looks only: nothing in the game depends on them.
+/// Four are moved at once, so the arrays grow in fours.
+namespace walker
+
+pub const SPARKS: u64 = 512
+
+@derive(Copy, Eq)
+pub enum Tint { Blood, Fire, Ice, Gold, Red }
+
+pub struct Sparks {
+    x: [f32; 512]
+    y: [f32; 512]
+    vx: [f32; 512]
+    vy: [f32; 512]
+    life: [f32; 512]
+    tint: [u8; 512]
+    next: u64
+    rng: Rng
+}
+
+pub fn Sparks.new() -> Sparks {
+    Sparks {
+        x: [0.0; 512], y: [0.0; 512], vx: [0.0; 512], vy: [0.0; 512], life: [0.0; 512], tint: [0; 512]
+        next: 0, rng: Rng.new(77)
+    }
+}
+
+pub fn tint_code(t: Tint) -> u8 { match t { .Blood => 0, .Fire => 1, .Ice => 2, .Gold => 3, .Red => 4 } }
+
+/// The oldest spark makes room for the new one.
+fn Sparks.add(mut s: Sparks, x: f32, y: f32, vx: f32, vy: f32, life: f32, tint: Tint) {
+    let i = s.next
+    s.x[i] = x
+    s.y[i] = y
+    s.vx[i] = vx
+    s.vy[i] = vy
+    s.life[i] = life
+    s.tint[i] = tint_code(tint)
+    s.next = (i + 1) % SPARKS
+}
+
+pub fn Sparks.burst(mut s: Sparks, at: Point, count: u64, tint: Tint) {
+    for _ in 0..count {
+        let angle = s.rng.next().to_f32() * std.f32.TAU
+        let speed = 0.6f32 + s.rng.next().to_f32() * 2.4
+        let life = 0.25f32 + s.rng.next().to_f32() * 0.35
+        s.add(at.x.to_f32(), at.y.to_f32(), std.f32.cos(angle) * speed, std.f32.sin(angle) * speed, life, tint)
+    }
+}
+
+/// A circle that spreads to `radius`, to show how far an ability reaches.
+pub fn Sparks.ring(mut s: Sparks, at: Point, radius: f64, tint: Tint) {
+    let life: f32 = 0.45
+    for i in 0..72u64 {
+        let angle = i.to_f32() / 72.0 * std.f32.TAU
+        let speed = radius.to_f32() / life
+        s.add(at.x.to_f32(), at.y.to_f32(), std.f32.cos(angle) * speed, std.f32.sin(angle) * speed, life, tint)
+    }
+}
+
+/// Moves every spark on by `dt` seconds, slowing them as they go.
+pub fn Sparks.fly(mut s: Sparks, dt: f32) {
+    let step = std.simd.f32x4.splat(dt)
+    let drag = std.simd.f32x4.splat(1.0f32 - std.f32.min(dt * 2.0, 1.0))
+    let zero = std.simd.f32x4.splat(0.0)
+    for quad in 0..SPARKS / 4 {
+        let at = quad * 4
+        let vx = std.simd.f32x4.load_slice(s.vx, at)
+        let vy = std.simd.f32x4.load_slice(s.vy, at)
+        let x = std.simd.f32x4.load_slice(s.x, at) + vx * step
+        let y = std.simd.f32x4.load_slice(s.y, at) + vy * step
+        let life = std.simd.f32x4.max(std.simd.f32x4.load_slice(s.life, at) - step, zero)
+        std.simd.f32x4.store_slice(x, mut s.x, at)
+        std.simd.f32x4.store_slice(y, mut s.y, at)
+        std.simd.f32x4.store_slice(vx * drag, mut s.vx, at)
+        std.simd.f32x4.store_slice(vy * drag, mut s.vy, at)
+        std.simd.f32x4.store_slice(life, mut s.life, at)
+    }
+}

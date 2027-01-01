@@ -1,0 +1,10 @@
+/// The Walker game: map, simulation, effects, terrain and sounds, compiled to WebAssembly. No host imports.
+Package {
+    name: "walker"
+    version: "0.2.0"
+    src: "."
+    entry: "walker.root"
+    caps: []
+    test_caps: [.Scheduler]
+    ffi: Ffi { symbols: ["wk_*"] }
+}

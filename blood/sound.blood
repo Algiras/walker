@@ -1,0 +1,55 @@
+/// The game's sound effects, made from sine waves and noise instead of recordings.
+namespace walker
+
+@derive(Copy)
+pub struct Voice {
+    seconds: f32
+    /// Pitch at the start and at the end, in Hz.
+    from: f32
+    to: f32
+    /// 0 is a clean tone, 1 is all noise.
+    noise: f32
+    loud: f32
+}
+
+fn voice(seconds: f32, from: f32, to: f32, noise: f32, loud: f32) -> Voice { Voice { seconds, from, to, noise, loud } }
+
+/// 0 arrow, 1 cannon, 2 frost, 3 hero, 4 death, 5 base hit, 6 build, 7 blast, 8 rally, 9 wave, 10 win, 11 loss.
+fn voice_of(id: u32) -> Voice {
+    match id {
+        0 => voice(0.07, 900.0, 500.0, 0.2, 0.18)
+        1 => voice(0.28, 150.0, 45.0, 0.5, 0.5)
+        2 => voice(0.16, 1400.0, 2100.0, 0.1, 0.14)
+        3 => voice(0.08, 520.0, 320.0, 0.35, 0.2)
+        4 => voice(0.12, 320.0, 90.0, 0.4, 0.25)
+        5 => voice(0.4, 180.0, 70.0, 0.15, 0.6)
+        6 => voice(0.2, 330.0, 660.0, 0.0, 0.35)
+        7 => voice(0.6, 220.0, 30.0, 0.75, 0.7)
+        8 => voice(0.5, 392.0, 784.0, 0.0, 0.4)
+        9 => voice(0.45, 196.0, 262.0, 0.0, 0.4)
+        10 => voice(1.1, 523.0, 1047.0, 0.0, 0.4)
+        _ => voice(1.1, 220.0, 55.0, 0.1, 0.5)
+    }
+}
+
+/// Returns how many samples were written. Each effect fades out to silence.
+pub fn synthesize(id: u32, rate: u32, mut out: [f32]) -> u64
+    requires rate > 0
+    ensures { n => n <= out.len() }
+{
+    let v = voice_of(id)
+    let total = std.num.min((v.seconds * rate.to_f32()).to_u64(), out.len())
+    let noise = Rng.new(id + 11)
+    let phase: f32 = 0.0
+    for i in 0..total {
+        let at = i.to_f32() / total.to_f32()
+        let pitch = v.from + (v.to - v.from) * at
+        phase += pitch / rate.to_f32() * std.f32.TAU
+        if phase > std.f32.TAU { phase -= std.f32.TAU }
+        let hiss = noise.next().to_f32() * 2.0 - 1.0
+        let wave = std.f32.sin(phase) * (1.0 - v.noise) + hiss * v.noise
+        let fade = (1.0 - at) * (1.0 - at) * std.f32.min(at * 40.0, 1.0)
+        out[i] = wave * fade * v.loud
+    }
+    total
+}

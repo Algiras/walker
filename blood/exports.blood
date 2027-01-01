@@ -1,0 +1,554 @@
+/// The functions JavaScript calls. A game lives in a box behind a handle; a `[f64]` crosses as a
+/// pointer and an element count. The layouts written here are read back in `src/game/engine.ts`.
+namespace walker
+
+// A game is taken out of its box for the length of a call and then put back.
+fn put_back(h: u64, move g: Game) {
+    let _ = std.hot.try_box_put(h, move g)
+}
+
+@export("wk_new")
+pub fn wk_new(seed: u32) -> u64 {
+    match std.hot.try_box_new(Game.new(seed)) {
+        .Ok(h) => h
+        .Err(_) => 0
+    }
+}
+
+/// A game of one of the levels, 1 to `LEVELS`.
+@export("wk_level")
+pub fn wk_level(n: u32) -> u64 {
+    if n < 1 || n > LEVELS { return 0 }
+    match std.hot.try_box_new(Game.start(level(n))) {
+        .Ok(h) => h
+        .Err(_) => 0
+    }
+}
+
+fn when_from(code: u32, count: u32) -> When {
+    match code {
+        1 => .Near { count: count.to_u64() }
+        2 => .Boss
+        3 => .Clear
+        _ => .Able
+    }
+}
+
+/// Keeps a command to be carried out when its moment comes.
+@export("wk_stand")
+pub fn wk_stand(h: u64, when: u32, count: u32, kind: u32, a: u32, b: u32, x: f64, y: f64, tag: u32) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    g.stand(when_from(when, count), cmd_from(kind, a, b, x, y), tag)
+    put_back(h, move g)
+}
+
+@export("wk_free")
+pub fn wk_free(h: u64) {
+    let _ = std.hot.try_box_into_inner<Game>(h)
+}
+
+/// Seed, length, then counted lists: path points, path tiles, pads, scenery.
+@export("wk_map")
+pub fn wk_map(h: u64, mut out: [f64]) -> u64 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u64 }
+    let result = {
+        let w = Writer { at: 0 }
+        w.put(mut out, g.map.seed.to_f64())
+        w.put(mut out, g.map.length)
+        w.put(mut out, g.map.path.len().to_f64())
+        for p in g.map.path { w.point(mut out, p) }
+        let tiles: Vec<Point> = []
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                if g.map.is_path(x, y) { tiles.push(Point { x: x.to_f64(), y: y.to_f64() }) }
+            }
+        }
+        w.put(mut out, tiles.len().to_f64())
+        for p in tiles { w.point(mut out, p) }
+        w.put(mut out, g.map.pads.len().to_f64())
+        for p in g.map.pads { w.point(mut out, p) }
+        w.put(mut out, g.map.scenery.len().to_f64())
+        for s in g.map.scenery {
+            w.point(mut out, s.pos)
+            w.flag(mut out, s.tree)
+        }
+        w.at
+    }
+    put_back(h, move g)
+    result
+}
+
+@derive(Copy)
+struct Writer { at: u64 }
+
+fn Writer.put(mut w: Writer, mut out: [f64], v: f64) {
+    if w.at < out.len() { out[w.at] = v }
+    w.at += 1
+}
+
+fn Writer.point(mut w: Writer, mut out: [f64], p: Point) {
+    w.put(mut out, p.x)
+    w.put(mut out, p.y)
+}
+
+fn Writer.flag(mut w: Writer, mut out: [f64], b: bool) { w.put(mut out, if b { 1.0 } else { 0.0 }) }
+
+fn mode_from(a: u32) -> Mode {
+    match a {
+        0 => .Nearest
+        1 => .Strongest
+        2 => .Weakest
+        3 => .First
+        4 => .Last
+        5 => .Number
+        _ => .Rank
+    }
+}
+
+fn mode_code(m: Mode) -> u32 {
+    match m {
+        .Nearest => 0
+        .Strongest => 1
+        .Weakest => 2
+        .First => 3
+        .Last => 4
+        .Number => 5
+        .Rank => 6
+    }
+}
+
+fn tower_from(b: u32) -> TowerKind {
+    match b { 1 => .Cannon, 2 => .Frost, _ => .Arrow }
+}
+
+fn tower_code(k: TowerKind) -> u32 {
+    match k { .Arrow => 0, .Cannon => 1, .Frost => 2 }
+}
+
+fn source_code(s: Source) -> f64 {
+    match s { .Hero => 0.0, .Arrow => 1.0, .Cannon => 2.0, .Frost => 3.0 }
+}
+
+fn cmd_from(kind: u32, a: u32, b: u32, x: f64, y: f64) -> Cmd {
+    let pad = a.to_u64()
+    match kind {
+        1 => {
+            let to: Place = match a {
+                0 => .Pad { pad: b.to_u64() }
+                1 => .Base
+                2 => .Spawn
+                _ => .Point { at: Point { x, y } }
+            }
+            .Move { to }
+        }
+        2 => {
+            let dir: Dir = match a { 0 => .Left, 1 => .Right, 2 => .Up, _ => .Down }
+            .Nudge { dir }
+        }
+        3 => .Patrol
+        4 => .Attack { mode: mode_from(a), n: b }
+        5 => .Build { pad, tower: tower_from(b) }
+        6 => .Upgrade { pad }
+        7 => .Sell { pad }
+        8 => .Pause
+        9 => .Resume
+        10 => .Speed { fast: a == 1 }
+        11 => .NextWave
+        12 => .Undo
+        13 => .Blast
+        14 => .Rally
+        15 => .Choose { slot: pad }
+        _ => .Hold
+    }
+}
+
+/// A refusal as its number and the one value its message needs.
+fn refusal_code(r: Refusal) -> (u32, f64) {
+    match r {
+        .Fallen => (1, 0.0)
+        .NoEnemies => (2, 0.0)
+        .NoSuchEnemy { n } => (3, n.to_f64())
+        .OnlyEnemies { count } => (4, count.to_f64())
+        .NoPad => (5, 0.0)
+        .Occupied { pad } => (6, pad.to_f64())
+        .CannotBuild { cost } => (7, cost.to_f64())
+        .NothingToUpgrade { pad } => (8, pad.to_f64())
+        .MaxLevel { pad } => (9, pad.to_f64())
+        .CannotUpgrade { cost } => (10, cost.to_f64())
+        .NothingToSell { pad } => (11, pad.to_f64())
+        .WaveArriving => (12, 0.0)
+        .AlreadyPaused => (13, 0.0)
+        .NotPaused => (14, 0.0)
+        .NothingToUndo => (15, 0.0)
+        .CannotTakeBack { refund } => (16, refund.to_f64())
+        .Recharging { seconds } => (17, seconds.to_f64())
+        .NoEnemyInReach => (18, 0.0)
+        .NoTowerInReach => (19, 0.0)
+        .NothingToChoose => (20, 0.0)
+        .NoMoreWaves => (21, 0.0)
+    }
+}
+
+fn put_done(mut out: [f64], d: Done) {
+    let (kind, a, b, c): (f64, f64, f64, f64) = match d {
+        .Ordered => (0.0, 0.0, 0.0, 0.0)
+        .Called { wave, bonus } => (1.0, wave.to_f64(), bonus.to_f64(), 0.0)
+        .Cancelled { tag } => (2.0, tag.to_f64(), 0.0, 0.0)
+        .Unbuilt { pad, refund } => (3.0, pad.to_f64(), refund.to_f64(), 0.0)
+        .Downgraded { pad, level, refund } => (4.0, pad.to_f64(), refund.to_f64(), level.to_f64())
+        .Restored { pad, level } => (5.0, pad.to_f64(), 0.0, level.to_f64())
+        .Hit { count } => (6.0, count.to_f64(), 0.0, 0.0)
+        .Rallied { count } => (7.0, count.to_f64(), 0.0, 0.0)
+        .Chose { perk } => (8.0, perk_code(perk).to_f64(), 0.0, 0.0)
+    }
+    let w = Writer { at: 0 }
+    w.put(mut out, kind)
+    w.put(mut out, a)
+    w.put(mut out, b)
+    w.put(mut out, c)
+}
+
+/// Returns 0 and what was done, or the refusal's number with its value in `out[0]`.
+/// With `dry` set nothing changes and only the check runs.
+@export("wk_command")
+pub fn wk_command(h: u64, kind: u32, a: u32, b: u32, x: f64, y: f64, tag: u32, dry: u32, mut out: [f64]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 1u32 }
+    let result = {
+        let c = cmd_from(kind, a, b, x, y)
+        try {
+            if dry == 1 {
+                g.check(c)?
+            } else {
+                let done = g.command(c, tag)?
+                put_done(mut out, done)
+            }
+            0u32
+        } catch {
+            why => {
+                let (code, value) = refusal_code(why)
+                if out.len() > 0 { out[0] = value }
+                code
+            }
+        }
+    }
+    put_back(h, move g)
+    result
+}
+
+@export("wk_step")
+pub fn wk_step(h: u64, dt: f64) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+        g.step(dt)
+    put_back(h, move g)
+}
+
+fn put_order(mut w: Writer, mut out: [f64], o: Order) {
+    let (kind, a, b, c): (f64, f64, f64, f64) = match o {
+        .Idle => (0.0, 0.0, 0.0, 0.0)
+        .Move { label, job, .. } => {
+            let (what, pad): (f64, u64) = match job {
+                .Nothing => (0.0, 0)
+                .Build { pad } => (1.0, pad)
+                .Upgrade { pad } => (2.0, pad)
+                .Sell { pad } => (3.0, pad)
+            }
+            (1.0, label.to_f64(), what, pad.to_f64())
+        }
+        .Patrol { .. } => (2.0, 0.0, 0.0, 0.0)
+        .Attack { mode, n, target } => (3.0, mode_code(mode).to_f64(), n.to_f64(), target.to_f64())
+    }
+    w.put(mut out, kind)
+    w.put(mut out, a)
+    w.put(mut out, b)
+    w.put(mut out, c)
+}
+
+fn kind_from(code: u32) -> EnemyKind {
+    match code { 0 => .Grunt, 1 => .Fast, 2 => .Tank, 3 => .Swarm, _ => .Boss }
+}
+
+fn enemy_code(k: EnemyKind) -> f64 {
+    match k { .Grunt => 0.0, .Fast => 1.0, .Tank => 2.0, .Swarm => 3.0, .Boss => 4.0 }
+}
+
+/// A fixed header, then enemies, towers and beams.
+@export("wk_state")
+pub fn wk_state(h: u64, mut out: [f64]) -> u64 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u64 }
+    let result = {
+        let w = Writer { at: 0 }
+        w.put(mut out, g.gold.to_f64())
+        w.put(mut out, g.base_hp.to_f64())
+        w.put(mut out, g.wave.to_f64())
+        w.put(mut out, g.time)
+        w.put(mut out, match g.outcome { .Playing => 0.0, .Lost => 1.0, .Won => 2.0 })
+        w.flag(mut out, g.paused)
+        w.flag(mut out, g.fast)
+        w.point(mut out, g.hero.pos)
+        w.put(mut out, g.hero.shake)
+        put_order(mut w, mut out, g.hero.order)
+        w.put(mut out, g.wave_timer)
+        w.put(mut out, g.queue.len().to_f64())
+        w.put(mut out, g.enemies.len().to_f64())
+        w.put(mut out, g.towers.len().to_f64())
+        w.put(mut out, g.beams.len().to_f64())
+        w.put(mut out, g.call_bonus().to_f64())
+        w.put(mut out, g.score().to_f64())
+        w.put(mut out, g.cleared.to_f64())
+        w.put(mut out, g.blast_wait)
+        w.put(mut out, g.rally_wait)
+        w.put(mut out, g.rally_left)
+        w.point(mut out, g.rally_at)
+        w.put(mut out, g.perks.to_f64())
+        w.flag(mut out, g.offered.is_some())
+        for p in g.offered ?? [.Masons; 3] { w.put(mut out, perk_code(p).to_f64()) }
+        w.put(mut out, g.wave_count().to_f64())
+        w.put(mut out, g.hero.chosen.to_f64())
+        w.put(mut out, g.standing.len().to_f64())
+        for i in 0..STANDING { w.put(mut out, if i < g.standing.len() { g.standing[i].tag.to_f64() } else { 0.0 }) }
+        for e in g.enemies {
+            w.put(mut out, e.id.to_f64())
+            w.put(mut out, e.num.to_f64())
+            w.put(mut out, enemy_code(e.kind))
+            w.put(mut out, e.d)
+            w.put(mut out, e.hp)
+            w.put(mut out, e.max_hp)
+            w.put(mut out, e.speed)
+            w.put(mut out, e.reward.to_f64())
+            w.point(mut out, g.enemy_pos(e))
+            w.flag(mut out, e.chilled > g.time)
+            w.put(mut out, e.flash)
+        }
+        for t in g.towers {
+            w.put(mut out, t.pad.to_f64())
+            w.put(mut out, tower_code(t.kind).to_f64())
+            w.put(mut out, t.level.to_f64())
+            w.put(mut out, t.cd)
+            w.put(mut out, t.spent.to_f64())
+        }
+        for b in g.beams {
+            w.point(mut out, b.from)
+            w.point(mut out, b.to)
+            w.put(mut out, b.ttl)
+            w.put(mut out, source_code(b.source))
+        }
+        w.at
+    }
+    put_back(h, move g)
+    result
+}
+
+/// Writes what happened since the last call, three numbers each, and returns how many.
+@export("wk_events")
+pub fn wk_events(h: u64, mut out: [f64]) -> u64 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u64 }
+    let result = {
+        let w = Writer { at: 0 }
+        let count: u64 = 0
+        for e in g.events {
+            if w.at + 3 > out.len() { break }
+            let (kind, a, b): (f64, f64, f64) = match e {
+                .Wave { n } => (0.0, n.to_f64(), 0.0)
+                .Reached => (1.0, 0.0, 0.0)
+                .BaseHit => (2.0, 0.0, 0.0)
+                .Lost => (3.0, 0.0, 0.0)
+                .Built { pad } => (4.0, pad.to_f64(), 0.0)
+                .Upgraded { pad, level } => (5.0, pad.to_f64(), level.to_f64())
+                .Sold { pad, value } => (6.0, pad.to_f64(), value.to_f64())
+                .Shot { source } => (8.0, source_code(source), 0.0)
+                .Killed { kind } => (9.0, enemy_code(kind), 0.0)
+                .Blasted => (10.0, 0.0, 0.0)
+                .Rallied => (11.0, 0.0, 0.0)
+                .Cleared { wave, bonus } => (12.0, wave.to_f64(), bonus.to_f64())
+                .Offered => (13.0, 0.0, 0.0)
+                .Won => (14.0, 0.0, 0.0)
+                .Followed { tag } => (15.0, tag.to_f64(), 0.0)
+                .Refused { why } => {
+                    let (code, value) = refusal_code(why)
+                    (7.0, code.to_f64(), value)
+                }
+            }
+            w.put(mut out, kind)
+            w.put(mut out, a)
+            w.put(mut out, b)
+            count += 1
+        }
+        g.events.clear()
+        count
+    }
+    put_back(h, move g)
+    result
+}
+
+/// Level, coverage, progress and threat for each pad.
+@export("wk_pad_stats")
+pub fn wk_pad_stats(h: u64, mut out: [f64]) -> u64 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u64 }
+    let result = {
+        let w = Writer { at: 0 }
+        for i in 0..g.map.pads.len() {
+            let s = g.pad_stats(i)
+            w.put(mut out, s.level.to_f64())
+            w.put(mut out, s.coverage)
+            w.put(mut out, s.progress)
+            w.put(mut out, s.threat.to_f64())
+        }
+        g.map.pads.len()
+    }
+    put_back(h, move g)
+    result
+}
+
+/// The id of the enemy a mode would choose, or 0.
+@export("wk_pick")
+pub fn wk_pick(h: u64, mode: u32, n: u32) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let result = {
+        if g.pick(mode_from(mode), n) is .Some(i) { g.enemies[i].id } else { 0u32 }
+    }
+    put_back(h, move g)
+    result
+}
+
+/// What wave `n` brings, as three kind and count pairs.
+@export("wk_plan")
+pub fn wk_plan(h: u64, n: u32, mut out: [f64]) -> u64 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u64 }
+    let result = {
+        let w = Writer { at: 0 }
+        if n >= 1 && n <= g.wave_count() {
+            let wave = g.waves[(n - 1).to_u64()]
+            let groups: [Group; 3] = [wave.first, wave.second, wave.third]
+            for group in groups {
+                w.put(mut out, enemy_code(group.kind))
+                w.put(mut out, group.count.to_f64())
+            }
+        }
+        w.at
+    }
+    put_back(h, move g)
+    result
+}
+
+/// Where every live spark is: x, y, seconds left and colour. Returns how many.
+@export("wk_sparks")
+pub fn wk_sparks(h: u64, mut out: [f64]) -> u64 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u64 }
+    let result = {
+        let w = Writer { at: 0 }
+        let count: u64 = 0
+        for i in 0..SPARKS {
+            if g.sparks.life[i] <= 0.0 || w.at + 4 > out.len() { continue }
+            w.put(mut out, g.sparks.x[i].to_f64())
+            w.put(mut out, g.sparks.y[i].to_f64())
+            w.put(mut out, g.sparks.life[i].to_f64())
+            w.put(mut out, g.sparks.tint[i].to_f64())
+            count += 1
+        }
+        count
+    }
+    put_back(h, move g)
+    result
+}
+
+/// The numbers the page needs about towers and abilities, so they are written down only once.
+@export("wk_rules")
+pub fn wk_rules(mut out: [f64]) -> u64 {
+    let w = Writer { at: 0 }
+    let kinds: [TowerKind; 3] = [.Arrow, .Cannon, .Frost]
+    for kind in kinds {
+        let r = tower_rules(kind)
+        let (second, third) = r.upgrades
+        w.put(mut out, r.cost.to_f64())
+        w.put(mut out, second.to_f64())
+        w.put(mut out, third.to_f64())
+        w.put(mut out, r.range)
+        w.put(mut out, r.splash)
+    }
+    w.put(mut out, WAVES.to_f64())
+    w.put(mut out, HERO_RANGE)
+    w.put(mut out, BLAST_RADIUS)
+    w.put(mut out, RALLY_RADIUS)
+    w.put(mut out, BLAST_RECHARGE)
+    w.put(mut out, RALLY_RECHARGE)
+    w.put(mut out, START_HEALTH.to_f64())
+    w.put(mut out, LEVELS.to_f64())
+    w.at
+}
+
+/// Fills `out` with one of the sound effects at `rate` samples a second.
+@export("wk_sound")
+pub fn wk_sound(id: u32, rate: u32, mut out: [f32]) -> u64 {
+    if rate == 0 { return 0 }
+    synthesize(id, rate, mut out)
+}
+
+/// Paints the ground of a seed's map as RGBA pixels, `tile` of them to a map tile.
+@export("wk_terrain")
+pub fn wk_terrain(seed: u32, tile: u32, dark: u32, mut out: [u8]) -> u64 {
+    if tile == 0 || tile > 128 { return 0 }
+    paint_terrain(GameMap.generate(seed), tile.to_u64(), dark == 1, mut out)
+}
+
+// Test hooks: they set up a state the player could only reach by playing.
+
+@export("wk_set")
+pub fn wk_set(h: u64, what: u32, x: f64, y: f64) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+        match what {
+            0 => g.gold = x.to_i64()
+            1 => g.hero.pos = Point { x, y }
+            2 => g.hero.order = .Idle
+            3 => g.add_tower(x.to_u64() % 100, tower_from((x.to_u64() / 100).to_u32()), Level(y.to_u32()))
+            4 => g.hero.shake = x
+            5 => g.wave = x.to_u32()
+            6 => g.base_hp = x.to_i64()
+            _ => {}
+        }
+    put_back(h, move g)
+}
+
+/// Replaces the enemies on the field: id, num, kind, d, hp, max_hp, speed, reward for each.
+@export("wk_set_enemies")
+pub fn wk_set_enemies(h: u64, list: [f64]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+        g.enemies.clear()
+        for i in 0..list.len() / 8 {
+            let at = i * 8
+            let kind = kind_from(list[at + 2].to_u32())
+            g.enemies.push(Enemy {
+                id: list[at].to_u32(), num: list[at + 1].to_u32(), kind, d: list[at + 3], hp: list[at + 4]
+                max_hp: list[at + 5], speed: list[at + 6], reward: list[at + 7].to_i64(), chilled: 0.0, flash: 0.0
+            })
+        }
+    put_back(h, move g)
+}
+
+/// Keeps the exports in the module: a cdylib only includes what its entry function reaches.
+@export("wk_root")
+pub fn root(run: u32) -> u32 {
+    if run == 1 {
+        let h = wk_new(1)
+        let out: [f64; 8] = [0.0; 8]
+        let _ = wk_map(h, mut out)
+        let _ = wk_command(h, 0, 0, 0, 0.0, 0.0, 0, 0, mut out)
+        wk_step(h, 0.0)
+        let _ = wk_state(h, mut out)
+        let _ = wk_events(h, mut out)
+        let _ = wk_pad_stats(h, mut out)
+        let _ = wk_pick(h, 0, 0)
+        wk_set(h, 0, 0.0, 0.0)
+        wk_set_enemies(h, out)
+        let _ = wk_plan(h, 1, mut out)
+        let _ = wk_sparks(h, mut out)
+        let _ = wk_rules(mut out)
+        let samples: [f32; 8] = [0.0; 8]
+        let _ = wk_sound(0, 8000, mut samples)
+        let pixels: [u8; 8] = [0; 8]
+        let _ = wk_terrain(1, 1, 0, mut pixels)
+        wk_stand(h, 0, 0, 0, 0, 0, 0.0, 0.0, 0)
+        wk_free(h)
+        wk_free(wk_level(1))
+    }
+    1
+}

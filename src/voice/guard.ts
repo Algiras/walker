@@ -10,7 +10,8 @@ export function mismatch(text: string, c: Command | null, g: Game): string | nul
   if (!c) return null;
   const s = normalize(text);
   if (c.kind === "upgrade" && BUILD.test(s) && !UPGRADE.test(s)) {
-    return `Pad ${c.pad} already has tower ${g.towerAt(c.pad)?.id}. Say "upgrade tower ${g.towerAt(c.pad)?.id}" to upgrade it.`;
+const tower = g.towerAt(c.pad);
+    return tower ? `Pad ${c.pad} already has tower ${tower.id}. Say "upgrade tower ${tower.id}" to upgrade it.` : `Say "build at ${c.pad}" to build a tower there.`;
   }
   if (c.kind === "build" && UPGRADE.test(s) && !BUILD.test(s)) {
     return `There is no tower at ${c.pad} yet. Say "build at ${c.pad}" to build one.`;

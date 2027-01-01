@@ -43,6 +43,8 @@ export function calloutFor(c: Command, g: Game): string | null {
     case "nextwave": return "Calling the next wave.";
     case "undo": return "Reverting.";
     case "repeat": return g.last ? calloutFor(g.last, g) : null;
+    // These have no recording yet: the game's reply is shown as text.
+    case "blast": case "rally": case "choose": case "preview": case "when": return null;
   }
 }
 

@@ -23,6 +23,8 @@ export function examplesFor(g: Game): Example[] {
           { group: "Sell", text: `**remove** **tower ${g.towers[0].id}**`, expect: { kind: "exact", command: { kind: "sell", pad: g.towers[0].pad } } as Expect },
         ]
       : []),
+    { group: "Tower kinds", text: `**build** a **cannon** at **${a}**`, expect: { kind: "exact", command: { kind: "build", pad: a, tower: "cannon" } } },
+    { group: "Game", text: `**what's next**?`, expect: { kind: "exact", command: { kind: "preview" } } },
     { group: "Say a goal", text: `**defend** the **base**`, expect: { kind: "defend", pick: "base" } },
     { group: "Say a goal", text: `**build** near the **spawn** to stop them early`, expect: { kind: "defend", pick: "spawn" } },
     { group: "Say a goal", text: `**protect** the **left** side with a tower`, expect: { kind: "defend", pick: "left" } },

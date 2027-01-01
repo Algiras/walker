@@ -1,0 +1,107 @@
+/// Hashed word and character n-grams, averaged, then one hidden layer. Matches train/train.py.
+namespace commands
+
+pub const DIM: u64 = 48
+pub const HIDDEN: u64 = 96
+
+const SPACE: u8 = 32
+
+/// FNV-1a, one byte at a time.
+@overflow(wrap)
+fn step(h: u32, byte: u8) -> u32 { (h ^ byte.to_u32()) * 16777619 }
+
+fn seed(kind: u8) -> u32 { step(step(2166136261, kind), SPACE) }
+
+struct Bag { sum: [i32; 48], count: u32 }
+
+/// Adds the embedding row of one finished feature hash.
+fn Bag.add(mut bag: Bag, table: [u8], h: u32) {
+    let row = (h.to_u64() % (table.len() / DIM)) * DIM
+    for d in 0..DIM { bag.sum[d] += signed(table[row + d]) }
+    bag.count += 1
+}
+
+fn signed(b: u8) -> i32 {
+    let v = b.to_i32()
+    if v > 127 { v - 256 } else { v }
+}
+
+/// Byte `i` of "<word>", where the word is `text[from..from + len]`.
+fn framed(text: [u8], from: u64, len: u64, i: u64) -> u8 {
+    if i == 0 { 60 } else if i == len + 1 { 62 } else { text[from + i - 1] }
+}
+
+fn add_word(mut bag: Bag, table: [u8], text: [u8], prev: u64, prev_len: u64, from: u64, len: u64) {
+    let word = seed(119)
+    for i in from..from + len { word = step(word, text[i]) }
+    bag.add(table, word)
+    let pair = seed(98)
+    if prev_len == 0 { pair = step(pair, 94) }
+    for i in prev..prev + prev_len { pair = step(pair, text[i]) }
+    pair = step(pair, SPACE)
+    for i in from..from + len { pair = step(pair, text[i]) }
+    bag.add(table, pair)
+    let whole = len + 2
+    for n in 3u64..6 {
+        if whole >= n {
+            for start in 0..whole - n + 1 {
+                let gram: u32 = 2166136261
+                for i in start..start + n { gram = step(gram, framed(text, from, len, i)) }
+                bag.add(table, gram)
+            }
+        }
+    }
+}
+
+/// `text` is lower-case ASCII words with single spaces.
+fn gather(text: [u8], table: [u8]) -> Bag {
+    let bag = Bag { sum: [0; 48], count: 0 }
+    let prev: u64 = 0
+    let prev_len: u64 = 0
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        if i == text.len() || text[i] == SPACE {
+            if i > from {
+                add_word(mut bag, table, text, prev, prev_len, from, i - from)
+                prev = from
+                prev_len = i - from
+            }
+            from = i + 1
+        }
+    }
+    let last = seed(98)
+    if prev_len == 0 { last = step(last, 94) }
+    for i in prev..prev + prev_len { last = step(last, text[i]) }
+    bag.add(table, step(step(last, SPACE), 36))
+    bag
+}
+
+/// Scores every label. `weights` are the model file's three tables one after another, `biases` the
+/// two bias vectors and `scales` what one step of each table is worth. Returns false when the sizes
+/// do not agree.
+pub fn score(text: [u8], weights: [u8], biases: [f32], scales: [f32], mut out: [f32]) -> bool {
+    let labels = out.len()
+    if labels == 0 || scales.len() != 3 || biases.len() != HIDDEN + labels { return false }
+    let upper = DIM * HIDDEN + HIDDEN * labels
+    if weights.len() <= upper || (weights.len() - upper) % DIM != 0 { return false }
+    let table = weights[0..weights.len() - upper]
+    let first = weights[table.len()..table.len() + DIM * HIDDEN]
+    let second = weights[table.len() + DIM * HIDDEN..weights.len()]
+
+    let bag = gather(text, table)
+    let share = scales[0] / bag.count.to_f32()
+    let x: [f32; 48] = [0.0; 48]
+    for d in 0..DIM { x[d] = bag.sum[d].to_f32() * share }
+
+    for k in 0..labels { out[k] = biases[HIDDEN + k] }
+    for h in 0..HIDDEN {
+        let sum: f32 = 0.0
+        for i in 0..DIM { sum += x[i] * signed(first[i * HIDDEN + h]).to_f32() }
+        let active = sum * scales[1] + biases[h]
+        if active > 0.0 {
+            let scaled = active * scales[2]
+            for k in 0..labels { out[k] += scaled * signed(second[h * labels + k]).to_f32() }
+        }
+    }
+    true
+}

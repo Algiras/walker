@@ -5,10 +5,14 @@ import { mismatch } from "./guard";
 /** act: go ahead. confirm: probably right but not sure enough, ask first. reject: not understood or not allowed. */
 export type Status = "act" | "confirm" | "reject";
 
+export interface Ranked { command: Command; confidence: number }
+
 export interface Decision {
   command: Command | null;
   confidence: number;
   status: Status;
+  /** The legal actions that were considered, most likely first. */
+  ranked: Ranked[];
   /** Why it was held back, in words for the player. */
   note?: string;
   trace: string;

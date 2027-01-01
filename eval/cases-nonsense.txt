@@ -1,0 +1,62 @@
+# Unrelated or meaningless sentences, most of them sharing a word with real orders. The only right answer is no action.
+# Never used for training or tuning. scenario~category~heldout~text~accept
+fort~nonsense~1~make me a sandwich~refuse
+fort~nonsense~1~make some noise~refuse
+fort~nonsense~1~that does not make any sense~refuse
+fort~nonsense~1~can you make it to the party on friday~refuse
+fort~nonsense~1~i will make a coffee~refuse
+fort~nonsense~1~we should build a snowman~refuse
+fort~nonsense~1~they are going to build a new school here~refuse
+fort~nonsense~1~rome was not built in a day~refuse
+fort~nonsense~1~add some salt to the soup~refuse
+fort~nonsense~1~put your shoes on~refuse
+fort~nonsense~1~put the milk back in the fridge~refuse
+fort~nonsense~1~create a new folder on my desktop~refuse
+fort~nonsense~1~i have to go to the dentist~refuse
+fort~nonsense~1~how did it go yesterday~refuse
+fort~nonsense~1~she said we could go swimming~refuse
+fort~nonsense~1~go figure~refuse
+fort~nonsense~1~the milk is about to go off~refuse
+fort~nonsense~1~my allergies attack every spring~refuse
+fort~nonsense~1~he had a heart attack last year~refuse
+fort~nonsense~1~hold the door for me~refuse
+fort~nonsense~1~can you hold my bag~refuse
+fort~nonsense~1~i stayed at a nice hotel~refuse
+fort~nonsense~1~stop by after work~refuse
+fort~nonsense~1~the bus did not stop~refuse
+fort~nonsense~1~wait until you hear this story~refuse
+fort~nonsense~1~we sell houses for a living~refuse
+fort~nonsense~1~remove your hat indoors~refuse
+fort~nonsense~1~i need to upgrade my phone~refuse
+fort~nonsense~1~turn left at the traffic lights~refuse
+fort~nonsense~1~the right answer is probably four~refuse
+fort~nonsense~1~look up in the sky~refuse
+fort~nonsense~1~come over for dinner~refuse
+fort~nonsense~1~run the washing machine~refuse
+fort~nonsense~1~walk me through the report~refuse
+fort~nonsense~1~protect your skin from the sun~refuse
+fort~nonsense~1~defend your thesis next week~refuse
+fort~nonsense~1~cover the pot with a lid~refuse
+fort~nonsense~1~kill the lights when you leave~refuse
+fort~nonsense~1~shoot me an email~refuse
+fort~nonsense~1~focus on your homework~refuse
+fort~nonsense~1~the next train leaves at six~refuse
+fort~nonsense~1~please pause the movie~refuse
+fort~nonsense~1~speed cameras are everywhere~refuse
+fort~nonsense~1~i will never do that again~refuse
+fort~nonsense~1~undo your seatbelt~refuse
+fort~nonsense~1~the echo in here is terrible~refuse
+fort~nonsense~1~charlie is coming to visit~refuse
+fort~nonsense~1~delta cancelled my flight~refuse
+fort~nonsense~1~the alpha version crashed again~refuse
+fort~nonsense~1~i watched golf all afternoon~refuse
+fort~nonsense~1~what is the capital of france~refuse
+fort~nonsense~1~banana telephone yesterday green~refuse
+fort~nonsense~1~flibber the wobble snorf~refuse
+fort~nonsense~1~this sentence means nothing at all~refuse
+fort~nonsense~1~two plus two is four~refuse
+fort~nonsense~1~happy birthday to you~refuse
+fort~nonsense~1~could you repeat the question~refuse
+fort~nonsense~1~my build finally passed~refuse
+fort~nonsense~1~the defence lawyer made his case~refuse
+fort~nonsense~1~choose whatever you like for lunch~refuse

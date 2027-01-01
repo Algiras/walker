@@ -1,0 +1,149 @@
+/// A seeded map: a path from the left edge to the right one, numbered build pads beside it, and scenery.
+namespace walker
+
+pub const WIDTH: i64 = 18
+pub const HEIGHT: i64 = 11
+
+@derive(Copy)
+pub struct Point { x: f64, y: f64 }
+
+pub fn Point.dist(a: Point, b: Point) -> f64 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    std.f64.sqrt(dx * dx + dy * dy)
+}
+
+@derive(Copy)
+pub struct Scenery { pos: Point, tree: bool }
+
+pub struct GameMap {
+    seed: u32
+    path: Vec<Point>
+    /// One byte per tile, row by row: 1 where the path runs.
+    cells: Vec<u8>
+    /// Left to right; the index plus one is the pad's number.
+    pads: Vec<Point>
+    scenery: Vec<Scenery>
+    length: f64
+}
+
+pub fn cell(x: i64, y: i64) -> u64 { (y * WIDTH + x).to_u64() }
+
+pub fn GameMap.is_path(m: GameMap, x: i64, y: i64) -> bool {
+    x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT && m.cells[cell(x, y)] == 1
+}
+
+pub fn GameMap.spawn(m: GameMap) -> Point { m.path[0] }
+pub fn GameMap.base(m: GameMap) -> Point { m.path[m.path.len() - 1] }
+
+/// The spot `d` tiles along the path.
+pub fn GameMap.point_at(m: GameMap, d: f64) -> Point {
+    let left = d
+    for i in 1..m.path.len() {
+        let a = m.path[i - 1]
+        let b = m.path[i]
+        let len = a.dist(b)
+        if left <= len {
+            let t = if len == 0.0 { 0.0 } else { left / len }
+            return Point { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+        }
+        left -= len
+    }
+    m.base()
+}
+
+fn corners(mut r: Rng) -> Vec<Point> {
+    let turns = r.int(3, 4)
+    let span = (WIDTH - 1).to_f64() / (turns + 1).to_f64()
+    let xs: Vec<i64> = [0]
+    for i in 1..=turns {
+        let x = std.f64.floor(i.to_f64() * span + r.int(-1, 1).to_f64() + 0.5)
+        xs.push(x.to_i64())
+    }
+    xs.push(WIDTH - 1)
+
+    let ys: Vec<i64> = [r.int(1, HEIGHT - 2)]
+    for i in 1..xs.len() {
+        let y = r.int(1, HEIGHT - 2)
+        while std.num.max(y - ys[i - 1], ys[i - 1] - y) < 3 { y = r.int(1, HEIGHT - 2) }
+        ys.push(y)
+    }
+
+    let path: Vec<Point> = [tile_centre(xs[0], ys[0])]
+    for i in 1..xs.len() {
+        path.push(tile_centre(xs[i], ys[i - 1]))
+        path.push(tile_centre(xs[i], ys[i]))
+    }
+    path
+}
+
+pub fn tile_centre(x: i64, y: i64) -> Point { Point { x: x.to_f64() + 0.5, y: y.to_f64() + 0.5 } }
+
+pub fn tile(v: f64) -> i64 { std.f64.floor(v).to_i64() }
+
+fn mark(path: [Point]) -> Vec<u8> {
+    let cells = Vec.filled((WIDTH * HEIGHT).to_u64(), 0u8)
+    for i in 1..path.len() {
+        let x = tile(path[i - 1].x)
+        let y = tile(path[i - 1].y)
+        let to_x = tile(path[i].x)
+        let to_y = tile(path[i].y)
+        cells[cell(x, y)] = 1
+        while x != to_x || y != to_y {
+            x += std.num.clamp(to_x - x, -1, 1)
+            y += std.num.clamp(to_y - y, -1, 1)
+            cells[cell(x, y)] = 1
+        }
+    }
+    cells
+}
+
+pub fn GameMap.generate(seed: u32) -> GameMap {
+    let r = Rng.new(seed)
+    let path = corners(mut r)
+    let cells = mark(path)
+    let length: f64 = 0.0
+    for i in 1..path.len() { length += path[i - 1].dist(path[i]) }
+    let m = GameMap { seed, path, cells, pads: [], scenery: [], length }
+
+    let beside: Vec<Point> = []
+    for y in 0..HEIGHT {
+        for x in 1..WIDTH - 1 {
+            if !m.is_path(x, y) && (m.is_path(x + 1, y) || m.is_path(x - 1, y) || m.is_path(x, y + 1) || m.is_path(x, y - 1)) {
+                beside.push(Point { x: x.to_f64(), y: y.to_f64() })
+            }
+        }
+    }
+    let count = r.int(5, 7).to_u64()
+    for i in 1..beside.len() {
+        let k = beside.len() - i
+        let j = std.f64.floor(r.next() * (k + 1).to_f64()).to_u64()
+        let a = beside[k]
+        beside[k] = beside[j]
+        beside[j] = a
+    }
+    for c in beside {
+        if m.pads.len() >= count { break }
+        let p = Point { x: c.x + 0.5, y: c.y + 0.5 }
+        let crowded = false
+        for q in m.pads {
+            if std.f64.abs(q.x - p.x) + std.f64.abs(q.y - p.y) < 3.0 { crowded = true }
+        }
+        if !crowded { m.pads.push(p) }
+    }
+    m.pads.sort_by { a, b => if a.x == b.x { order(a.y, b.y) } else { order(a.x, b.x) } }
+
+    let taken = m.cells.clone()
+    for p in m.pads { taken[cell(tile(p.x), tile(p.y))] = 1 }
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            if taken[cell(x, y)] == 1 || r.next() > 0.12 { continue }
+            m.scenery.push(Scenery { pos: tile_centre(x, y), tree: r.next() < 0.7 })
+        }
+    }
+    m
+}
+
+pub fn order(a: f64, b: f64) -> std.Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}

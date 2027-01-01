@@ -1,6 +1,6 @@
 import { Command, describeCommand, ordinal } from "../game/commands";
 import { enemyNumber, ordinalOf } from "./verbs";
-import { Game } from "../game/sim";
+import { Game, PERKS } from "../game/sim";
 
 export type Action = Command | "auto";
 export interface Option { key: string; text: string; value: Action | null }
@@ -29,6 +29,13 @@ export function actionOptions(g: Game): Option[] {
     out.push({ key: "attack_first", text: "attack the first enemy (furthest along, nearest the base)", value: { kind: "attack", mode: "first" } });
     out.push({ key: "attack_last", text: "attack the last enemy (the one at the back, furthest from the base)", value: { kind: "attack", mode: "last" } });
   }
+
+  if (!g.refusal({ kind: "blast" })) out.push({ key: "blast", text: "blast: damage every enemy around the hero", value: { kind: "blast" } });
+  if (!g.refusal({ kind: "rally" })) out.push({ key: "rally", text: "rally: towers around the hero fire twice as fast", value: { kind: "rally" } });
+  g.offer?.forEach((perk, slot) => {
+    out.push({ key: `choose_${slot + 1}`, text: `choose upgrade ${slot + 1}: ${PERKS[perk].name}, ${PERKS[perk].effect}`, value: { kind: "choose", slot } });
+  });
+  if (!g.refusal({ kind: "preview" })) out.push({ key: "preview", text: "say what the next wave brings", value: { kind: "preview" } });
 
   for (const p of g.map.pads) {
     if (!at(p.pos.x, p.pos.y)) out.push({ key: `move_${p.name.toLowerCase()}`, text: `go to pad ${p.number} ${p.name} (${p.where}), just walk there`, value: { kind: "move", to: { type: "pad", name: p.name } } });

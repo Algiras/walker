@@ -1,20 +1,28 @@
+import { loadEngine } from "./game/engine";
 import { generateMap } from "./game/map";
-import { Game, Order } from "./game/sim";
+import wasmUrl from "./game/walker.wasm?url";
+import { Game, groupText, Order, rules } from "./game/sim";
 import { render, sizeCanvas } from "./game/render";
+import { LEVEL_TEXT } from "./game/levels";
+import { finish, loadProgress } from "./game/progress";
 import { Command, describeCommand } from "./game/commands";
-import { Mic } from "./voice/mic";
-import type { Stt } from "./voice/stt";
-import type { Decider } from "./voice/decide";
+import { Decider, decideOrder, Ranked } from "./voice/decide";
 import { RuleDecider } from "./voice/rules";
-import { examplesFor, plain } from "./voice/examples";
+import { loadModelDecider } from "./voice/command-model/load";
+import { repair } from "./voice/command-model/text";
+import { examplesFor } from "./voice/examples";
 import { splitCommands } from "./voice/verbs";
 import { HeroVoice } from "./voice/hero-voice";
 import { calloutFor, CONFIRM, eventLine, refusalCallout, warmLines } from "./voice/callouts";
+import { Listener, onDevice, recognitionClass } from "./voice/speech";
 import { $, announce, setText } from "./ui/dom";
-import { boardSize, nearestWithin } from "./ui/layout";
-import { PadMenu } from "./ui/pad-menu";
+import { boardSize } from "./ui/layout";
+import { trapFocus } from "./ui/modal";
 import { Setup } from "./ui/setup";
+import { Sfx } from "./ui/sfx";
 import { within } from "./ui/time";
+
+await loadEngine(wasmUrl);
 
 const params = new URLSearchParams(location.search);
 const GIVE_UP_MS = 30_000;
@@ -22,42 +30,117 @@ const GIVE_UP_MS = 30_000;
 const canvas = $<HTMLCanvasElement>("game");
 const ctx = canvas.getContext("2d")!;
 let game: Game;
+/** 1 to 5, or 0 for free play. */
+let level = 1;
+let ended = false;
+let progress = loadProgress();
 let decider: Decider = new RuleDecider();
-let stt: Stt | null = null;
-let mic: Mic | null = null;
+// The small order model ships with the game; the keyword parser covers until it has arrived.
+void loadModelDecider().then(
+  (d) => {
+    if (!(decider instanceof RuleDecider)) return;
+    decider = d;
+    $("decider").textContent = `Decided by: ${d.name}`;
+  },
+  (e) => log(`The order model did not load (${e.message}). Keywords only.`),
+);
+let listener: Listener | null = null;
 const hero = new HeroVoice();
-hero.holdWhile = () => mic?.listening === true;
+const sfx = new Sfx();
+hero.holdWhile = () => listener?.listening === true;
 const sayLine = (line: string | null) => { if (line) hero.say(line, 2); };
 
-function newGame(seed = Math.floor(Math.random() * 1e6)) {
-  game = new Game(generateMap(seed));
+/** Starts a level, or free play on a map of its own when `n` is 0. */
+function newGame(n: number, seed = Math.floor(Math.random() * 1e6)) {
+  level = n;
+  ended = false;
+  game = n ? Game.level(n) : new Game(generateMap(seed));
   const say = game.say.bind(game);
   game.say = (message) => { say(message); log(message); };
-  $("seed").textContent = String(seed);
-  params.set("seed", String(seed));
+  game.announce = (e) => hero.say(eventLine(e), 1);
+  game.onSound = (id) => sfx.play(id);
+  setText($("seed"), n ? `Level ${n}: ${LEVEL_TEXT[n - 1].title}` : `Free play · seed ${seed}`);
+  $("brief").textContent = n ? LEVEL_TEXT[n - 1].brief : "Fifteen waves. Hold the base to the end.";
+  params.delete("seed");
+  params.delete("level");
+  params.set(n ? "level" : "seed", String(n || seed));
   history.replaceState(null, "", `?${params}`);
   logBox.replaceChildren();
   $("banner").hidden = true;
-  menu.close();
+  $("empty").hidden = false;
+  $("result").hidden = true;
   pending = null;
   clearQueue();
-  game.announce = (e) => hero.say(eventLine(e), 1);
   hero.prefetch(warmLines(game));
-  $("decider").textContent = `Decision engine: ${decider.name}`;
+  $("decider").textContent = `Decided by: ${decider.name}`;
   showExamples();
 }
 
+// --- levels -------------------------------------------------------------------------------------
+
+const levelScreen = $("levels");
+let untrapLevels: (() => void) | null = null;
+const levelsOpen = () => !levelScreen.hidden;
+
+function showLevels() {
+  listener?.stop();
+  $("level-list").replaceChildren(
+    ...LEVEL_TEXT.map((text, i) => {
+      const n = i + 1;
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      const open = n <= progress.unlocked;
+      b.disabled = !open;
+      const best = progress.best[n];
+      b.textContent = `${n}. ${text.title}${open ? (best ? ` · best ${best}` : "") : " · locked"}`;
+      b.addEventListener("click", () => { hideLevels(); newGame(n); $("text").focus(); });
+      li.append(b);
+      return li;
+    }),
+  );
+  levelScreen.hidden = false;
+  untrapLevels ??= trapFocus(levelScreen, [...document.querySelectorAll<HTMLElement>("body > header, body > main")]);
+  const buttons = [...$("level-list").querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  buttons.at(-1)?.focus();
+}
+
+function hideLevels() {
+  levelScreen.hidden = true;
+  untrapLevels?.();
+  untrapLevels = null;
+}
+
+/** Shows how the game ended and what can be done next. */
+function end() {
+  ended = true;
+  const won = game.state === "won";
+  progress = finish(progress, level, won, game.score);
+  const last = level === LEVEL_TEXT.length;
+  $("banner-title").textContent = !won ? "The base has fallen" : last ? "The siege is broken" : level ? `Level ${level} complete` : "Victory";
+  $("banner-text").textContent = `Score ${game.score}. Best ${progress.best[level]}.${!won ? ` You reached wave ${game.wave} of ${game.waves}.` : last ? " You have finished all five levels. Free play is waiting." : ""}`;
+  $("next").hidden = !won || !level;
+  $("next").textContent = last ? "Free play" : "Next level";
+  $("retry").textContent = won ? "Play again" : "Try again";
+  $("banner").hidden = false;
+  clearQueue();
+  (won && level ? $("next") : $("retry")).focus();
+}
+
+$("next").addEventListener("click", () => { newGame(level < LEVEL_TEXT.length ? level + 1 : 0); $("text").focus(); });
+$("retry").addEventListener("click", () => { newGame(level, level ? undefined : Number(params.get("seed"))); $("text").focus(); });
+$("toLevels").addEventListener("click", showLevels);
+$("levelsOpen").addEventListener("click", showLevels);
+$("free").addEventListener("click", () => { hideLevels(); newGame(0); $("text").focus(); });
+
 function showExamples() {
-  const box = $("examples");
-  box.innerHTML = "";
-  for (const ex of examplesFor(game)) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.title = ex.group;
-    btn.innerHTML = ex.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-    btn.addEventListener("click", () => void handleText(plain(ex.text), performance.now()));
-    box.append(btn);
-  }
+  const items = [...(level ? LEVEL_TEXT[level - 1].try : []), ...examplesFor(game).map((ex) => ex.text)];
+  $("examples").replaceChildren(
+    ...items.map((text) => {
+      const li = document.createElement("li");
+      li.innerHTML = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+      return li;
+    }),
+  );
 }
 
 const logBox = $("log");
@@ -137,14 +220,9 @@ function run(c: Command) {
   return out;
 }
 
-/** Commands from the buttons and the map skip the speech and decision steps. */
-function press(c: Command) {
-  pending = null;
-  clearQueue();
-  showResult();
-  $("heard").textContent = "";
-  const out = run(c);
-  setDecision(out.ok ? describeCommand(c) : out.message);
+/** The other actions the decider weighed, so the player can see how their words were read. */
+function showRanked(ranked: Ranked[]) {
+  $("ranked").textContent = ranked.length > 1 ? `Considered: ${ranked.slice(0, 3).map((r) => `${describeCommand(r.command)} ${Math.round(r.confidence * 100)}%`).join(" · ")}` : "";
 }
 
 // --- several commands in one sentence: do one, then work out the next with the game as it now stands ----
@@ -190,21 +268,24 @@ async function advanceQueue() {
 }
 
 /** Decides one clause against the current game and acts on it. Returns whether a command was carried out. */
-async function interpret(text: string, t0: number, asrMs?: number): Promise<boolean> {
+async function interpret(text: string, t0: number): Promise<boolean> {
   thinking(true);
   try {
-    const d = await within(GIVE_UP_MS, decider.decide(text, game), "Deciding");
+    const d = await within(GIVE_UP_MS, decideOrder(decider, text, game), "Deciding");
     thinking(false);
     showResult();
     $("heard").textContent = `“${text}”`;
     $("advice").textContent = "";
+    showRanked(d.ranked);
     const pct = `${Math.round(d.confidence * 100)}%`;
     let acted = false;
     if (d.status === "act" && d.command) {
       const out = run(d.command);
       acted = out.ok;
       if (acted) issuedAt = performance.now();
-      setDecision(acted ? describeCommand(d.command) : out.message, acted ? d.trace : undefined);
+      // A waiting order's reply already repeats it.
+      const said = d.command.kind === "when" ? out.message : `Understood: ${describeCommand(d.command)}. ${out.message}`;
+      setDecision(acted ? said : out.message, acted ? d.trace : undefined);
     } else if (d.status === "confirm" && d.command && game.refusal(d.command)) {
       // No point asking "did you mean…?" about something the game would refuse anyway.
       const no = game.refusal(d.command)!;
@@ -221,12 +302,11 @@ async function interpret(text: string, t0: number, asrMs?: number): Promise<bool
       sayLine(CONFIRM);
     } else {
       game.hero.shake = 0.6;
-      setDecision(d.note ?? "Not understood.", d.trace);
+      setDecision(`I did not do anything. ${d.note ?? "I did not understand that."}`, d.trace);
       log(d.note ?? "Not understood.");
       sayLine(refusalCallout(d.note ?? "I did not catch that."));
     }
     const rows: [string, string][] = [];
-    if (asrMs !== undefined) rows.push(["Speech to text", `${asrMs.toFixed(0)} ms`]);
     rows.push([`Decision (${decider.name})`, `${d.ms.toFixed(0)} ms`]);
     rows.push(["Release to action", `${(performance.now() - t0).toFixed(0)} ms`]);
     setTiming(rows);
@@ -236,7 +316,7 @@ async function interpret(text: string, t0: number, asrMs?: number): Promise<bool
   }
 }
 
-async function handleText(text: string, t0: number, asrMs?: number) {
+async function handleText(text: string, t0: number) {
   if (!text.trim()) {
     showResult();
     $("heard").textContent = "(nothing heard)";
@@ -269,10 +349,10 @@ async function handleText(text: string, t0: number, asrMs?: number) {
   pending = null;
   clearQueue();
 
-  const [first, ...rest] = splitCommands(text);
+  const [first, ...rest] = splitCommands(repair(text));
   working = true;
   try {
-    const acted = await interpret(first, t0, asrMs);
+    const acted = await interpret(first, t0);
     if (rest.length) {
       if (acted) {
         queue = rest;
@@ -288,150 +368,114 @@ async function handleText(text: string, t0: number, asrMs?: number) {
   }
 }
 
-async function hear(pcm: Float32Array, endedAt: number) {
-  if (!stt) return;
-  thinking(true);
-  try {
-    const r = await within(GIVE_UP_MS, stt.transcribe(pcm), "Speech recognition");
-    await handleText(r.text, endedAt, r.ms);
-  } catch (e) {
-    fail(e);
-  } finally {
-    thinking(false);
-  }
-}
+// --- speaking an order --------------------------------------------------------------------------
 
-// One phrase at a time: the recogniser is not meant to run twice at once, and orders should be carried out as spoken.
-let hearing: Promise<void> = Promise.resolve();
-const onUtterance = (pcm: Float32Array, endedAt: number) => { hearing = hearing.then(() => hear(pcm, endedAt)); };
+const talkBtn = $<HTMLButtonElement>("talk");
+const consent = $("consent");
+const CONSENT = "walker.microphone";
+const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
-// --- setting up the voice stack before the game starts ------------------------------------------
-
-async function startMic() {
-  const m = await Mic.start();
-  const vad = $<HTMLInputElement>("vad");
-  const meter = document.querySelector<HTMLElement>(".meter")!;
-  const level = $("level");
-  let shown = -1, live = false;
-  m.onUtterance = (u) => onUtterance(u.pcm, u.endedAt);
-  m.ignoreInput = () => hero.speaking;
-  m.onLevel = (rms, active) => {
-    const pct = Math.min(100, Math.round(rms * 600));
-    if (pct !== shown) { shown = pct; level.style.width = `${pct}%`; }
-    if (active !== live) { live = active; meter.classList.toggle("live", active); }
-  };
-  m.mode = vad.checked ? "vad" : "ptt";
-  vad.disabled = false;
-  vad.addEventListener("change", () => { m.mode = vad.checked ? "vad" : "ptt"; });
-  // A checkbox clicked with the mouse would keep focus, and Space would then toggle it instead of talking.
-  vad.addEventListener("click", (e) => { if (e.detail > 0) vad.blur(); });
-  meter.hidden = false;
-  mic = m;
-}
-
-const setup = new Setup(
-  {
-    log,
-    onModels: (s, d) => {
-      stt = s;
-      decider = d;
-      $("decider").textContent = `Decision engine: ${d.name}`;
+async function setUpVoice() {
+  const Class = recognitionClass();
+  if (!Class) return;
+  const local = await onDevice(Class);
+  listener = new Listener(Class, local, {
+    heard: (text) => { setText($("status"), "Press Talk, or hold Space, and say one order."); void handleText(text, performance.now()); },
+    partial: (text) => setText($("status"), `Hearing: ${text}`),
+    listening: (on) => {
+      talkBtn.setAttribute("aria-pressed", String(on));
+      talkBtn.textContent = on ? "⏺ Listening…" : "🎙 Talk";
+      if (on) setText($("status"), local ? "Listening on this device." : "Listening.");
     },
-    startMic,
-  },
-  !params.has("start"),
-);
+    problem: (message) => { setText($("status"), message); announce(message); },
+  });
+  talkBtn.dataset.local = String(local);
+  $("voice").hidden = false;
+}
 
-// --- the hero's own voice: pre-recorded lines, switched on by the first click or key press -------
-
-const wantVoice = $<HTMLInputElement>("want-voice");
-const heroToggle = $<HTMLButtonElement>("heroVoice");
-const showHeroVoice = () => {
-  wantVoice.checked = hero.enabled;
-  $("heroVoiceIcon").textContent = hero.enabled ? "🔊" : "🔇";
-  heroToggle.setAttribute("aria-pressed", String(hero.enabled));
-};
-const setHeroVoice = (on: boolean) => {
-  hero.setEnabled(on);
-  showHeroVoice();
-  if (on) {
-    hero.unlock();
-    hero.say("Standing by.", 2);
+/** The microphone starts only on a press, and not before the player knows where the sound may go. */
+function talk(on: boolean) {
+  if (!listener) return;
+  if (!on) return listener.stop();
+  if (talkBtn.dataset.local !== "true" && stored(CONSENT) !== "yes") {
+    consent.hidden = false;
+    $("consent-yes").focus();
+    return;
   }
+  listener.start();
+}
+
+talkBtn.addEventListener("click", () => talk(!listener?.listening));
+$("consent-yes").addEventListener("click", () => {
+  try { localStorage.setItem(CONSENT, "yes"); } catch { /* asked again next time */ }
+  consent.hidden = true;
+  talkBtn.focus();
+  listener?.start();
+});
+$("consent-no").addEventListener("click", () => { consent.hidden = true; $("text").focus(); });
+void setUpVoice();
+
+const setup = new Setup({
+  onModel: (d) => {
+    decider = d;
+    $("decider").textContent = `Decided by: ${d.name}`;
+  },
+  onClose: () => $("text").focus(),
+});
+
+// --- sound --------------------------------------------------------------------------------------
+
+const soundBtn = $<HTMLButtonElement>("sound");
+const showSound = () => {
+  $("soundIcon").textContent = hero.enabled ? "🔊" : "🔇";
+  soundBtn.setAttribute("aria-pressed", String(hero.enabled));
+  sfx.enabled = hero.enabled;
 };
-wantVoice.addEventListener("change", () => setHeroVoice(wantVoice.checked));
-heroToggle.addEventListener("click", () => setHeroVoice(!hero.enabled));
-showHeroVoice();
+soundBtn.addEventListener("click", () => {
+  hero.setEnabled(!hero.enabled);
+  showSound();
+  if (hero.enabled) hero.unlock();
+});
+showSound();
 const unlockAudio = () => {
   hero.unlock();
+  sfx.unlock();
   hero.prefetch(warmLines(game));
 };
 // A touch only counts as a gesture when it ends, so pointerup rather than pointerdown.
 addEventListener("pointerup", unlockAudio, { once: true });
 addEventListener("keydown", unlockAudio, { once: true });
 
-// --- hero buttons, map clicks, keyboard ---------------------------------------------------------
+// --- the game's own controls: none of them moves the hero ----------------------------------------
 
-for (const b of document.querySelectorAll<HTMLButtonElement>("#controls [data-cmd]")) {
-  b.addEventListener("click", () => press(JSON.parse(b.dataset.cmd!)));
+/** Pause and speed are the only commands that come from a button. */
+function press(c: Command & { kind: "pause" | "resume" | "speed" }) {
+  log(game.command(c).message);
 }
 $("pause").addEventListener("click", () => press({ kind: game.paused ? "resume" : "pause" }));
 $("speed").addEventListener("click", () => press({ kind: "speed", fast: game.speed === 1 }));
 
-const menu = new PadMenu($("menu"), canvas, () => game, press);
-
-canvas.addEventListener("click", (e) => {
-  const r = canvas.getBoundingClientRect();
-  const x = ((e.clientX - r.left) / r.width) * game.map.w;
-  const y = ((e.clientY - r.top) / r.height) * game.map.h;
-  // On a small screen a tile is a few pixels wide, so the target grows to something a fingertip can hit.
-  const finger = 22 / (r.width / game.map.w);
-  const enemy = nearestWithin(game.enemies, (en) => game.enemyPos(en), { x, y }, Math.max(0.5, finger));
-  if (enemy) {
-    menu.close();
-    press({ kind: "attack", mode: "number", n: enemy.num });
-    return;
-  }
-  const pad = nearestWithin(game.map.pads, (p) => p.pos, { x, y }, Math.max(0.6, finger));
-  if (pad) {
-    menu.open(pad.name);
-    return;
-  }
-  if (menu.isOpen) return menu.close();
-  press({ kind: "move", to: { type: "point", x: Math.min(game.map.w - 0.5, Math.max(0.5, x)), y: Math.min(game.map.h - 0.5, Math.max(0.5, y)) } });
-});
-
-// With the map focused, a pad's number opens its menu.
-canvas.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const pad = game.map.pads.find((p) => String(p.number) === e.key);
-  if (!pad) return;
-  e.preventDefault();
-  menu.open(pad.name, true);
-});
-
 addEventListener("keydown", (e) => {
-  const typing = (e.target as HTMLElement).tagName === "INPUT";
+  const target = e.target as HTMLElement;
+  const typing = target.tagName === "INPUT";
   if (e.key === "Escape") {
-    menu.close();
-    if (setup.open) setup.dismiss();
-    else if (typing) (e.target as HTMLElement).blur();
+    if (setup.open) setup.close();
+    else if (levelsOpen()) hideLevels();
+    else if (typing) target.blur();
     return;
   }
-  if (setup.open || typing) return;
-  // Space is claimed even when it repeats: an unclaimed repeat would click a focused button when the key is released.
-  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) mic?.press(); }
-  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); press({ kind: "undo" }); }
-  else if (e.key.toLowerCase() === "p" && !e.repeat && !e.metaKey && !e.ctrlKey) press({ kind: game.paused ? "resume" : "pause" });
+  if (setup.open || levelsOpen() || typing) return;
+  // Space talks, unless it is pressing a button. It is claimed even when it repeats.
+  if (e.code === "Space" && listener && target.tagName !== "BUTTON" && target.tagName !== "SUMMARY") {
+    e.preventDefault();
+    if (!e.repeat) talk(true);
+  } else if (e.key.toLowerCase() === "p" && !e.repeat && !e.metaKey && !e.ctrlKey) press({ kind: game.paused ? "resume" : "pause" });
 });
 addEventListener("keyup", (e) => {
-  if (e.code !== "Space") return;
-  if (!setup.open && (e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
-  mic?.release();
+  if (e.code === "Space" && (e.target as HTMLElement).tagName !== "BUTTON") listener?.stop();
 });
-// Without these a key released after the window lost focus never arrives, and the microphone keeps recording.
-addEventListener("blur", () => mic?.release());
-document.addEventListener("visibilitychange", () => { if (document.hidden) mic?.release(); });
+addEventListener("blur", () => listener?.stop());
+document.addEventListener("visibilitychange", () => { if (document.hidden) listener?.stop(); });
 
 $<HTMLFormElement>("typed").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -441,28 +485,35 @@ $<HTMLFormElement>("typed").addEventListener("submit", (e) => {
   input.value = "";
   void handleText(text, performance.now());
 });
-$("newmap").addEventListener("click", () => newGame());
 
 // --- the loop -----------------------------------------------------------------------------------
 
-const hudText = { wave: $("wave"), gold: $("gold"), hp: $("hp"), order: $("order"), flags: $("flags"), pauseIcon: $("pause-icon"), pauseLabel: $("pause-text") };
+const hudText = { wave: $("wave"), gold: $("gold"), hp: $("hp"), order: $("order"), flags: $("flags"), pauseIcon: $("pause-icon"), pauseLabel: $("pause-text"), situation: $("situation") };
 const speedBtn = $("speed");
 const banner = $("banner");
+let waitingShown = "";
 
 function hud() {
-  setText(hudText.wave, String(game.wave));
+  setText(hudText.wave, `${game.wave}/${game.waves}`);
   setText(hudText.gold, String(game.gold));
   setText(hudText.hp, String(game.baseHp));
   setText(hudText.order, game.orderText());
-  setText(hudText.flags, [game.paused ? "paused" : "", game.speed === 2 ? "×2" : ""].filter(Boolean).join(" · "));
+  const ready = (name: string, wait: number) => (wait > 0 ? `${name} ${Math.ceil(wait)}s` : `${name} ready`);
+  const coming = game.countdown !== null ? `next wave in ${Math.ceil(game.countdown)}s: ${game.waveGroups(game.wave + 1).map(groupText).join(", ")}` : "";
+  setText(hudText.flags, [game.paused ? "paused" : "", game.speed === 2 ? "×2" : "", ready("blast", game.recharge.blast), ready("rally", game.recharge.rally), coming].filter(Boolean).join(" · "));
   setText(hudText.pauseIcon, game.paused ? "▶" : "⏸");
   setText(hudText.pauseLabel, game.paused ? "Resume" : "Pause");
   const fast = String(game.speed === 2);
   if (speedBtn.getAttribute("aria-pressed") !== fast) speedBtn.setAttribute("aria-pressed", fast);
-  if (game.state === "lost") {
-    banner.hidden = false;
-    setText(banner, `Base fell on wave ${game.wave}`);
+  const waiting = game.standing.join("\n");
+  if (waiting !== waitingShown) {
+    waitingShown = waiting;
+    $("standing").replaceChildren(...game.standing.map((text) => Object.assign(document.createElement("li"), { textContent: `Waiting: ${text}` })));
   }
+  // What the picture shows, for those who cannot see it.
+  const towers = game.towers.map((t) => `${t.kind} tower ${t.id} at ${t.pad}, level ${t.level}`).join("; ");
+  setText(hudText.situation, `Pads: ${game.map.pads.map((p) => `${p.number} ${p.name}, ${p.where}`).join("; ")}. Towers: ${towers || "none"}.`);
+  if (game.state !== "playing" && !ended) end();
 }
 
 const stage = document.querySelector<HTMLElement>(".stage")!;
@@ -470,7 +521,6 @@ const board = document.querySelector<HTMLElement>(".board")!;
 const hudBar = document.querySelector<HTMLElement>(".hud")!;
 const tip = $("tip");
 const stacked = matchMedia("(max-width: 900px)");
-let lastSize = "";
 const fit = () => {
   const { w, h } = boardSize({
     stageW: stage.clientWidth,
@@ -485,8 +535,6 @@ const fit = () => {
   }
   sizeCanvas(canvas);
   render(ctx, game);
-  if (lastSize !== `${w}x${h}`) menu.close();
-  lastSize = `${w}x${h}`;
 };
 // Fitting inside the observer callback resizes what is being observed when the page is one column, which the browser reports as an error.
 let refitting = false;
@@ -504,15 +552,22 @@ const syncExamples = () => ($<HTMLDetailsElement>("try").open = wide.matches);
 wide.addEventListener("change", syncExamples);
 syncExamples();
 
+// ?seed= opens free play on that map, ?level= a level, ?start=1 skips the level screen.
+const asked = Number(params.get("level"));
 const seed = params.get("seed");
-newGame(seed !== null && /^\d+$/.test(seed) ? Number(seed) : undefined);
+if (seed !== null && /^\d+$/.test(seed)) newGame(0, Number(seed));
+else {
+  newGame(Number.isInteger(asked) && asked >= 1 && asked <= rules().levels ? Math.min(asked, progress.unlocked) : Math.min(progress.unlocked, rules().levels));
+  if (!params.has("start")) showLevels();
+}
+if (params.has("start")) levelScreen.hidden = true;
 let last = performance.now();
 let acc = 0;
 function frame(now: number) {
-  if (!setup.open) acc += Math.min(0.25, (now - last) / 1000) * game.speed;
+  if (!setup.open && !levelsOpen()) acc += Math.min(0.25, (now - last) / 1000) * game.speed;
   last = now;
   while (acc >= 1 / 30) { game.step(1 / 30); acc -= 1 / 30; }
-  render(ctx, game);
+  render(ctx, game, game.paused ? 1 : acc * 30);
   hud();
   void advanceQueue();
   requestAnimationFrame(frame);
@@ -524,12 +579,8 @@ if (import.meta.env.DEV) {
   Object.assign(window, {
     walker: {
       get game() { return game; },
-      get hero() { return hero; },
-      get stt() { return stt; },
       get decider() { return decider; },
       get queue() { return queue; },
-      get mic() { return mic; },
-      set mic(m: Mic | null) { mic = m; },
       say: (t: string) => handleText(t, performance.now()),
     },
   });

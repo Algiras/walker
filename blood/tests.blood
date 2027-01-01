@@ -1,0 +1,155 @@
+/// `blood test`: properties that must hold whatever is ordered, and the balance of free play.
+namespace walker
+
+/// How someone plays, one decision a second.
+pub service Player {
+    fn act(mut g: Game, mut r: Rng);
+}
+
+/// A handful of good habits: build where the path is longest in reach, mix the three towers, then
+/// upgrade, keep the hero among them and use its abilities when enough is close.
+pub layer Sensible: Player {
+    fn act(mut g: Game, mut r: Rng) {
+        if g.offered.is_some() { attempt(mut g, .Choose { slot: 0 }) }
+        attempt(mut g, .Blast)
+        if g.count_near(g.hero.pos, RALLY_RADIUS) >= 3 { attempt(mut g, .Rally) }
+        // The hero finishes what it set out to do first.
+        if g.hero.order is .Move { job, .. } && !(job is .Nothing) { return }
+        let pad = best_pad(g, false)
+        if g.towers.len() >= 3 && best_pad(g, true) is .Some(mine) && g.towers[g.tower_on(mine) ?? 0].level < 3 {
+            attempt(mut g, .Upgrade { pad: mine })
+        } else if pad is .Some(free) {
+            let kinds: [TowerKind; 3] = [.Arrow, .Cannon, .Frost]
+            attempt(mut g, .Build { pad: free, tower: kinds[g.towers.len() % 3] })
+        }
+    }
+}
+
+/// Orders picked without looking.
+pub layer Careless: Player {
+    fn act(mut g: Game, mut r: Rng) {
+        let pad = r.int(0, g.map.pads.len().to_i64() - 1).to_u64()
+        let kinds: [TowerKind; 3] = [.Arrow, .Cannon, .Frost]
+        let c: Cmd = match r.int(0, 8) {
+            0 | 1 => .Build { pad, tower: kinds[r.int(0, 2).to_u64()] }
+            2 => .Upgrade { pad }
+            3 => .Sell { pad }
+            4 => .Move { to: .Pad { pad } }
+            5 => .Blast
+            6 => .Rally
+            7 => .Patrol
+            _ => .Choose { slot: r.int(0, 2).to_u64() }
+        }
+        attempt(mut g, c)
+    }
+}
+
+pub layer Idle: Player {
+    fn act(mut g: Game, mut r: Rng) {}
+}
+
+fn attempt(mut g: Game, c: Cmd) {
+    try { let _ = g.command(c, 0)? } catch { _ => {} }
+}
+
+/// The pad covering the most path, among those with a tower (`built`) or without one.
+fn best_pad(g: Game, built: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most: f64 = -1.0
+    for i in 0..g.map.pads.len() {
+        if g.tower_on(i).is_some() != built { continue }
+        let s = g.pad_stats(i)
+        if built && s.level >= 3 { continue }
+        if s.coverage > most {
+            most = s.coverage
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// Plays a game to its end, thirty steps to a second, and returns whether it was won and the wave reached.
+fn play(mut g: Game, seed: u32) -> (bool, u32) needs { Player } {
+    let r = Rng.new(seed + 99)
+    let i: u64 = 0
+    while g.outcome == .Playing && i < 30 * 1200 {
+        if i % 30 == 0 { Player.act(mut g, mut r) }
+        g.step(1.0 / 30.0)
+        g.events.clear()
+        i += 1
+    }
+    (g.outcome == .Won, g.cleared)
+}
+
+fn sensible(seed: u32) -> (bool, u32) { provide { Sensible } { play(mut Game.new(seed), seed) } }
+
+fn careless(seed: u32) -> (bool, u32) { provide { Careless } { play(mut Game.new(seed), seed) } }
+
+fn idle(seed: u32) -> (bool, u32) { provide { Idle } { play(mut Game.new(seed), seed) } }
+
+/// Games won out of those played, and the average waves cleared times ten.
+fn tally(results: Vec<(bool, u32)>) -> (u64, u64) {
+    let wins: u64 = 0
+    let waves: u64 = 0
+    for (won, cleared) in results {
+        if won { wins += 1 }
+        waves += cleared.to_u64()
+    }
+    (wins, waves * 10 / results.len())
+}
+
+test "free play rewards good habits, not luck or waiting" {
+    let seeds: Vec<u32> = []
+    for s in 0..100u32 { seeds.push(s) }
+    provide { std.tasks.PoolTasks } {
+        let (good, good_waves) = tally(std.tasks.par_map(seeds, sensible))
+        let (luck, luck_waves) = tally(std.tasks.par_map(seeds, careless))
+        let (none, none_waves) = tally(std.tasks.par_map(seeds, idle))
+        assert(good >= 50 && good <= 90)
+        assert(luck <= 10)
+        assert(none == 0)
+        // The numbers themselves, pinned: `blood test --update` rewrites this after a change of rules.
+        std.test.expect("sensible ${good}% ${good_waves}, careless ${luck}% ${luck_waves}, idle ${none}% ${none_waves}", "sensible 61% 146, careless 0% 58, idle 0% 28")
+    }
+}
+
+test "no string of orders breaks the rules" (seed: u64, mut tape: std.Tape) {
+    let g = Game.new(tape.pick(100000).to_u32())
+    let r = Rng.new(tape.pick(100000).to_u32())
+    provide { Careless } {
+        for i in 0..30u64 * 240 {
+            if i % 10 == 0 {
+                Player.act(mut g, mut r)
+                if r.int(0, 9) == 0 { attempt(mut g, .Undo) }
+                if r.int(0, 19) == 0 { attempt(mut g, .NextWave) }
+            }
+            g.step(1.0 / 30.0)
+            g.events.clear()
+            assert(g.gold >= 0 && g.base_hp >= 0)
+            assert(g.towers.len() <= g.map.pads.len())
+        }
+    }
+    for i in 0..g.towers.len() {
+        assert(g.tower_on(g.towers[i].pad) == .Some(i))
+    }
+}
+
+test "a seed and the same orders give the same game" {
+    let a = sensible(5)
+    let b = sensible(5)
+    assert(a == b)
+}
+
+test "every level can be lost" {
+    provide { Idle } {
+        for n in 1..=LEVELS {
+            let (won, _) = play(mut Game.start(level(n)), n)
+            assert(!won)
+        }
+    }
+}
+
+test "armour blunts small hits and never heals" {
+    assert(after_armour(6.0, 4.0) == 2.0)
+    assert(after_armour(2.0, 4.0) == 1.0)
+}

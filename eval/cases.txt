@@ -1,0 +1,389 @@
+# Typed orders with the outcomes a sensible player accepts. Never used for training or tuning.
+# scenario~category~heldout~text~accept   ("|" alternatives, " ; " one group per clause)
+# --- build ---
+open~build~0~build a tower at Alpha~build:Alpha
+open~build~0~build at Bravo~build:Bravo
+open~build~0~build a tower on pad 3~build:Charlie
+open~build~0~place a tower at Delta~build:Delta
+open~build~0~construct a tower on Echo~build:Echo
+open~build~0~put a tower at Foxtrot~build:Foxtrot
+open~build~0~build tower number 4~build:Delta
+open~build~0~create a tower at pad two~build:Bravo
+mid~build~0~build a tower at Alpha~build:Alpha
+mid~build~0~put a tower on Delta please~build:Delta
+mid~build~0~can you build at Echo~build:Echo
+mid~build~0~build pad 4~build:Delta
+mid~build~0~Charlie needs a tower~build:Charlie
+mid~build~0~I want a tower at Charlie~build:Charlie
+fort~build~0~build on Foxtrot~build:Foxtrot
+fort~build~0~add a tower to pad 2~build:Bravo
+fort~build~0~new tower at Delta~build:Delta
+maxed~build~0~build at Golf~build:Golf
+maxed~build~0~build a tower on number five~build:Echo
+mid~build~1~erect a tower on Alpha~build:Alpha
+mid~build~1~raise a turret over at Echo~build:Echo
+open~build~1~set up shop on Charlie~build:Charlie
+open~build~1~Delta could really use a turret~build:Delta
+fort~build~1~would you mind sticking a tower on Bravo~build:Bravo
+fort~build~1~Foxtrot, new tower, now~build:Foxtrot
+maxed~build~1~let's get something standing on Bravo~build:Bravo
+maxed~build~1~plant one at pad six~build:Foxtrot
+open~build~1~I'd like a fresh tower on the third pad~build:Charlie|ask
+# --- upgrade ---
+fort~upgrade~0~upgrade Charlie~upgrade:Charlie
+fort~upgrade~0~upgrade tower 1~upgrade:Alpha
+fort~upgrade~0~upgrade the tower at Echo~upgrade:Echo
+fort~upgrade~0~improve tower five~upgrade:Echo
+fort~upgrade~0~strengthen Alpha~upgrade:Alpha
+fort~upgrade~0~reinforce pad 3~upgrade:Charlie
+fort~upgrade~0~make Alpha stronger~upgrade:Alpha
+mid~upgrade~0~upgrade Bravo~upgrade:Bravo
+mid~upgrade~0~upgrade tower two~upgrade:Bravo
+mid~upgrade~0~please upgrade pad 2~upgrade:Bravo
+maxed~upgrade~0~upgrade Delta~upgrade:Delta
+quiet~upgrade~0~upgrade tower 7~upgrade:Golf
+quiet~upgrade~0~upgrade Echo please~upgrade:Echo
+fort~upgrade~1~level up Charlie~upgrade:Charlie
+fort~upgrade~1~beef up tower number one~upgrade:Alpha
+fort~upgrade~1~give Echo a boost~upgrade:Echo
+mid~upgrade~1~pump some gold into Bravo~upgrade:Bravo
+maxed~upgrade~1~Delta deserves an improvement~upgrade:Delta
+quiet~upgrade~1~I want tower two to hit harder~upgrade:Bravo
+quiet~upgrade~1~can Golf get better~upgrade:Golf
+# --- sell ---
+fort~sell~0~sell tower 3~sell:Charlie
+fort~sell~0~sell Charlie~sell:Charlie
+fort~sell~0~remove tower 5~sell:Echo
+fort~sell~0~delete tower one~sell:Alpha
+fort~sell~0~scrap the tower at Alpha~sell:Alpha
+fort~sell~0~demolish Echo~sell:Echo
+fort~sell~0~destroy tower five~sell:Echo
+fort~sell~0~get rid of tower 1~sell:Alpha
+mid~sell~0~sell Bravo~sell:Bravo
+mid~sell~0~tear down tower 2~sell:Bravo
+maxed~sell~0~sell the tower on Delta~sell:Delta
+quiet~sell~0~sell pad seven~sell:Golf
+quiet~sell~0~remove the tower at Echo~sell:Echo
+fort~sell~0~dismantle Charlie~sell:Charlie
+fort~sell~1~liquidate Charlie~sell:Charlie
+fort~sell~1~cash in tower one~sell:Alpha
+mid~sell~1~ditch the Bravo tower~sell:Bravo
+maxed~sell~1~I want my money back for Delta~sell:Delta
+quiet~sell~1~pack up tower number five~sell:Echo
+quiet~sell~1~we don't need Golf anymore~sell:Golf|ask:sell:Golf
+fort~sell~1~flog the one on pad 3~sell:Charlie
+# --- goals ---
+mid~goal~0~defend the base~defend:base
+mid~goal~0~protect the base~defend:base
+fort~goal~0~defend the base~defend:base
+open~goal~0~defend the base~defend:base
+open~goal~0~build near the spawn~defend:spawn
+mid~goal~0~build near the spawn to stop them early~defend:spawn
+open~goal~0~protect the left side with a tower~defend:left
+mid~goal~0~build a tower on the left~defend:left
+open~goal~0~build a tower on the right side~defend:right
+open~goal~0~put a tower at the bottom~defend:bottom
+mid~goal~0~put a tower where the enemies are~defend:pressure
+fort~goal~0~build where the enemies are~defend:pressure
+open~goal~0~cover the entrance~defend:spawn
+mid~goal~0~reinforce the top~defend:top
+open~goal~1~guard our home turf~defend:base
+open~goal~1~I want something to greet them at the door~defend:spawn|ask
+mid~goal~1~shore up the western side~defend:left|ask
+mid~goal~1~help out wherever the fighting is~defend:pressure|ask
+fort~goal~1~we're getting hammered near the base, do something~defend:base
+open~goal~1~fortify the area by the spawn point~defend:spawn
+# --- vague defence ---
+open~vague~0~we need more defense~defend:any
+mid~vague~0~more defense~defend:any
+fort~vague~0~make the towers stronger~defend:any
+open~vague~0~build a tower~defend:any
+mid~vague~0~build something~defend:any
+fort~vague~0~upgrade a tower~defend:any
+fort~vague~0~add another tower~defend:any
+maxed~vague~0~we need more towers~defend:any
+open~vague~0~build a tower wherever you think is best~defend:any
+fort~vague~0~strengthen our defences~defend:any
+open~vague~1~we're too exposed~defend:any|ask
+mid~vague~1~spend some gold on protection~defend:any
+fort~vague~1~our towers are too weak, fix that~defend:any
+open~vague~1~you pick a spot and put one down~defend:any|ask
+mid~vague~1~I could use some extra firepower out here~defend:any|ask
+# --- move ---
+mid~move~0~go to Charlie~move:Charlie
+mid~move~0~move to Alpha~move:Alpha
+mid~move~0~walk to pad 4~move:Delta
+mid~move~0~head to Echo~move:Echo
+mid~move~0~run to Bravo~move:Bravo
+open~move~0~go to Foxtrot~move:Foxtrot
+open~move~0~go to tower 2~move:Bravo
+fort~move~0~retreat to the base~move:base
+fort~move~0~go to the base~move:base
+fort~move~0~return to base~move:base
+open~move~0~go to the spawn~move:spawn
+mid~move~0~go home~move:base
+mid~move~0~fall back~move:base
+mid~move~0~retreat~move:base
+fort~move~0~come back to base~move:base
+open~move~0~walk to the entrance~move:spawn
+maxed~move~0~go to Golf~move:Golf
+maxed~move~0~move to pad number six~move:Foxtrot
+quiet~move~0~go stand by Delta~move:Delta
+quiet~move~0~hero, go to Alpha~move:Alpha
+mid~move~1~get yourself over to Delta~move:Delta
+mid~move~1~make your way to Alpha~move:Alpha
+open~move~1~scoot over to Echo~move:Echo
+open~move~1~I need you at Charlie~move:Charlie
+fort~move~1~pop over to pad five~move:Echo
+fort~move~1~hurry back and guard the base~move:base|defend:base|ask
+maxed~move~1~take a stroll to where they come from~move:spawn|ask
+quiet~move~1~Bravo, quickly~move:Bravo|ask
+quiet~move~1~off to Foxtrot you go~move:Foxtrot
+# --- nudge ---
+mid~nudge~0~go left~nudge:left
+mid~nudge~0~move right~nudge:right
+mid~nudge~0~walk up~nudge:up
+mid~nudge~0~head down~nudge:down
+fort~nudge~0~go north~nudge:up
+fort~nudge~0~move south~nudge:down
+open~nudge~0~go east~nudge:right
+open~nudge~0~walk west~nudge:left
+mid~nudge~0~move a bit to the left~nudge:left
+fort~nudge~1~scoot rightwards a little~nudge:right
+fort~nudge~1~a few steps down please~nudge:down
+open~nudge~1~nudge yourself upward~nudge:up
+quiet~nudge~1~shuffle left~nudge:left
+# --- patrol ---
+mid~patrol~0~patrol~patrol
+mid~patrol~0~patrol the path~patrol
+fort~patrol~0~start patrolling~patrol
+open~patrol~0~go on patrol~patrol
+fort~patrol~0~sweep the path~patrol
+mid~patrol~1~walk your rounds~patrol
+fort~patrol~1~pace up and down the road~patrol
+open~patrol~1~keep an eye on the whole route, back and forth~patrol
+# --- attack ---
+mid~attack~0~attack the nearest enemy~attack:nearest
+mid~attack~0~attack the closest one~attack:nearest
+mid~attack~0~attack the strongest one~attack:strongest
+mid~attack~0~attack the weakest enemy~attack:weakest
+mid~attack~0~attack the last one~attack:last
+mid~attack~0~attack the first enemy~attack:first
+mid~attack~0~attack the second one~attack:rank:2
+mid~attack~0~attack the third enemy~attack:rank:3
+mid~attack~0~attack enemy 3~attack:number:3
+fort~attack~0~attack enemy 2~attack:number:2
+fort~attack~0~shoot enemy number four~attack:number:4
+fort~attack~0~kill the big one~attack:strongest
+fort~attack~0~shoot the tank~attack:strongest
+fort~attack~0~fight them~attack:nearest|attack:first|ask
+fort~attack~0~attack~attack:nearest|attack:first
+fort~attack~0~destroy the strongest enemy~attack:strongest
+fort~attack~0~focus on the weakest~attack:weakest
+maxed~attack~0~kill the leader~attack:first
+maxed~attack~0~target the one at the back~attack:last
+maxed~attack~0~engage the closest monster~attack:nearest
+broke~attack~0~attack enemy one~attack:number:1
+broke~attack~0~hit the front one~attack:first
+fort~attack~1~gun down the fattest one~attack:strongest
+fort~attack~1~take out number 2~attack:number:2
+mid~attack~1~go after the straggler~attack:last
+mid~attack~1~wipe out whoever is closest to our base~attack:first
+maxed~attack~1~finish off the one that's nearly dead~attack:weakest
+maxed~attack~1~sic 'em~attack:nearest|attack:first|ask
+broke~attack~1~deal with the toughest of the bunch~attack:strongest
+broke~attack~1~I want number five dead~attack:number:5
+mid~attack~1~pick off the runner at the rear~attack:last
+fort~attack~1~whack the one nearest to you~attack:nearest
+# --- hold ---
+mid~hold~0~stop~hold
+mid~hold~0~hold position~hold
+fort~hold~0~stop, hold position~hold
+fort~hold~0~wait~hold
+open~hold~0~stay there~hold
+mid~hold~0~halt~hold
+fort~hold~0~stop the patrol~hold
+mid~hold~0~freeze~hold
+mid~hold~1~stand down~hold
+fort~hold~1~don't move a muscle~hold
+open~hold~1~take a breather right where you are~hold
+quiet~hold~1~knock it off~hold|ask
+# --- undo ---
+mid~undo~0~undo~undo
+mid~undo~0~undo that~undo
+fort~undo~0~take that back~undo
+fort~undo~0~revert~undo
+fort~undo~0~cancel that~undo
+maxed~undo~0~never mind~undo
+maxed~undo~0~roll back~undo
+fort~undo~1~scratch that~undo
+mid~undo~1~I didn't mean to do that~undo
+maxed~undo~1~whoops, reverse the last thing~undo
+broke~undo~1~belay that order~undo|hold
+# --- repeat ---
+mid~repeat~0~do that again~repeat|attack:nearest
+fort~repeat~0~again~repeat
+maxed~repeat~0~repeat that~repeat
+broke~repeat~0~same again~repeat|move:base
+quiet~repeat~0~one more time~repeat|move:Charlie
+mid~repeat~1~encore~repeat|attack:nearest
+fort~repeat~1~do the same thing once more~repeat
+quiet~repeat~1~another round of that~repeat|move:Charlie|ask
+# --- game ---
+mid~game~0~pause~pause
+mid~game~0~pause the game~pause
+paused~game~0~resume~resume
+paused~game~0~unpause~resume
+paused~game~0~continue~resume
+paused~game~0~resume the game~resume
+mid~game~0~speed up~speed:fast
+mid~game~0~speed it up~speed:fast
+fort~game~0~faster~speed:fast
+fort~game~0~double time~speed:fast
+fast~game~0~slow down~speed:normal
+fast~game~0~normal speed~speed:normal
+fast~game~0~slower please~speed:normal
+quiet~game~0~next wave~nextwave
+quiet~game~0~call the next wave~nextwave
+quiet~game~0~send the next wave~nextwave
+quiet~game~0~bring on the next wave~nextwave
+mid~game~1~hold the game for a second~pause
+mid~game~1~freeze the clock~pause
+paused~game~1~okay carry on~resume
+paused~game~1~let's get going again~resume|ask
+fort~game~1~fast forward~speed:fast
+fort~game~1~this is dragging, hurry the game along~speed:fast
+fast~game~1~ease off the pace~speed:normal|ask
+quiet~game~1~bring them on~nextwave|ask
+quiet~game~1~I'm ready for more of them~nextwave|ask
+# --- typos ---
+open~typo~0~biuld a tower at Alpha~build:Alpha
+open~typo~0~build a towr at Bravo~build:Bravo
+fort~typo~0~upgarde Charlie~upgrade:Charlie
+fort~typo~0~upgrade towr 1~upgrade:Alpha
+fort~typo~0~sel tower 3~sell:Charlie
+fort~typo~0~remvoe tower 5~sell:Echo
+mid~typo~0~go to Charile~move:Charlie
+mid~typo~0~atack the strongest~attack:strongest
+mid~typo~0~attak enemy 3~attack:number:3
+mid~typo~0~patrl the path~patrol
+mid~typo~0~pasue~pause
+quiet~typo~0~nxet wave~nextwave|ask
+mid~typo~0~undu~undo
+mid~typo~1~retreet to teh base~move:base
+fort~typo~1~defnd the bsae~defend:base
+fort~typo~1~attck weakset enmy~attack:weakest
+open~typo~1~buld at Foxtort~build:Foxtrot
+mid~typo~1~mvoe left~nudge:left
+fort~typo~1~stpo~hold|ask
+fast~typo~1~slwo down~speed:normal
+maxed~typo~1~upgrad Detla~upgrade:Delta
+# --- speech mishearings ---
+open~asr~0~build a tower at Alfa~build:Alpha
+open~asr~0~build a tower at Bravo.~build:Bravo
+open~asr~0~Build a tower at Charley.~build:Charlie
+fort~asr~0~upgrade tower to~ask|refuse|ask:upgrade:Alpha
+fort~asr~0~upgrade tower too~refuse|ask
+fort~asr~0~sell tower for~refuse|ask
+maxed~asr~0~upgrade tower for~upgrade:Delta
+fort~asr~0~cell tower 3~sell:Charlie
+fort~asr~0~sail tower five~sell:Echo
+fort~asr~0~Sale the tower at Alpha.~sell:Alpha
+open~asr~0~go to Fox trot.~move:Foxtrot
+maxed~asr~0~go to gulf~move:Golf
+open~asr~0~build at ekko~build:Echo
+mid~asr~0~Attack Enemy Number Three.~attack:number:3
+mid~asr~0~a tack the last one~attack:last
+mid~asr~1~bill the tower at Delta~build:Delta
+fort~asr~1~up grade Charlie~upgrade:Charlie
+mid~asr~1~go too Bravo~move:Bravo
+mid~asr~1~go two pad for~move:Delta
+fort~asr~1~a tech the weakest~attack:weakest
+mid~asr~1~pause the came~pause
+quiet~asr~1~next waive~nextwave
+fort~asr~1~on do that~undo
+fort~asr~1~petrol the path~patrol
+fort~asr~1~bill to tower on brother~refuse|ask|build:Bravo
+open~asr~1~built a tower at Delta~build:Delta
+mid~asr~1~seal tower to~sell:Bravo|ask:sell:Bravo
+# --- several orders ---
+open~multi~0~go to Charlie and then build a tower there~move:Charlie ; build:Charlie
+open~multi~0~build at Alpha and then build at Bravo~build:Alpha ; build:Bravo
+fort~multi~0~upgrade Charlie, then sell tower one~upgrade:Charlie ; sell:Alpha
+mid~multi~0~pause and build at Alpha~pause ; build:Alpha
+mid~multi~0~go left then go up~nudge:left ; nudge:up
+fort~multi~0~sell Echo and build at Bravo~sell:Echo ; build:Bravo
+mid~multi~0~attack the strongest then fall back~attack:strongest ; move:base
+quiet~multi~0~call the next wave and speed up~nextwave ; speed:fast
+quiet~multi~0~go to Alpha. Build a tower.~move:Alpha ; build:Alpha|defend:any
+fort~multi~1~head over to Delta, put one there, then patrol~move:Delta ; build:Delta ; patrol
+open~multi~1~tower on Echo first, after that walk to the base~build:Echo ; move:base
+maxed~multi~1~sell Delta and use the money on Golf~sell:Delta ; build:Golf|refuse
+mid~multi~1~resume nothing, just attack enemy 2 and then stop~attack:number:2 ; hold
+# --- references ---
+fort~ref~0~upgrade it~upgrade:Echo|ask
+fort~ref~0~sell it~sell:Echo|ask:sell:Echo
+maxed~ref~0~upgrade it again~upgrade:Delta|repeat
+quiet~ref~0~build there~build:Charlie
+quiet~ref~0~build a tower there~build:Charlie
+fort~ref~0~upgrade the last one~upgrade:Echo|ask
+fort~ref~0~sell the last one~sell:Echo|ask:sell:Echo|ask
+broke~ref~0~go back there~move:base|repeat|ask
+mid~ref~1~that one again~repeat|attack:nearest
+quiet~ref~1~put one where I just went~build:Charlie|ask
+maxed~ref~1~give that same tower another level~upgrade:Delta
+fort~ref~1~actually get rid of what I just built~sell:Echo|undo|ask
+# --- impossible ---
+open~impossible~0~attack the nearest enemy~refuse
+quiet~impossible~0~attack the strongest~refuse
+open~impossible~0~sell tower 1~refuse
+open~impossible~0~upgrade Alpha~refuse
+mid~impossible~0~build at Bravo~refuse
+fort~impossible~0~build a tower at Charlie~refuse
+mid~impossible~0~build at Hotel~refuse
+mid~impossible~0~build a tower on pad 8~refuse
+mid~impossible~0~go to Golf~refuse
+mid~impossible~0~attack enemy 9~refuse
+fort~impossible~0~attack the tenth one~refuse
+maxed~impossible~0~upgrade Alpha~refuse
+broke~impossible~0~build at Alpha~refuse
+broke~impossible~0~upgrade Bravo~refuse
+mid~impossible~0~resume~refuse
+mid~impossible~0~upgrade Charlie~refuse
+fort~impossible~1~sell the tower on Delta~refuse
+open~impossible~1~undo that~refuse
+open~impossible~1~do that again~refuse
+maxed~impossible~1~max out Alpha even more~refuse
+mid~impossible~1~fly to the moon~refuse
+fort~impossible~1~build a laser cannon in the sky~refuse|ask
+open~impossible~1~open the pod bay doors~refuse
+broke~impossible~1~buy ten towers~refuse|ask
+mid~impossible~1~make the enemies disappear~refuse|ask
+fort~impossible~1~give me a thousand gold~refuse
+# --- talk that is not an order ---
+mid~chatter~0~hello there~refuse
+mid~chatter~0~what a nice day~refuse
+mid~chatter~0~I had pizza for dinner~refuse
+mid~chatter~0~can you hear me~refuse
+mid~chatter~0~um~refuse
+mid~chatter~0~thank you~refuse
+fort~chatter~0~this game is pretty fun~refuse
+fort~chatter~0~oh my god~refuse
+fort~chatter~0~what's your favourite colour~refuse
+mid~chatter~0~I think I left the stove on~refuse
+mid~chatter~0~let's go to lunch after this~refuse
+fort~chatter~0~I can't wait for the weekend~refuse
+open~chatter~0~my boss wants me to build a spreadsheet~refuse|ask
+open~chatter~0~the Eiffel tower is really tall~refuse
+mid~chatter~1~honey, have you seen my keys~refuse
+mid~chatter~1~no I said Tuesday, not Thursday~refuse
+fort~chatter~1~that was a close one~refuse
+fort~chatter~1~my brother plays these things all the time~refuse
+open~chatter~1~how much does a tower cost~refuse|ask
+open~chatter~1~who made this~refuse
+fort~chatter~1~the dog needs a walk~refuse|ask
+mid~chatter~1~I love the graphics~refuse
+fort~chatter~1~mhm yeah so anyway~refuse
+mid~chatter~1~Thanks for watching!~refuse
+mid~chatter~1~don't sell my data~refuse|ask
+fort~chatter~1~we went to Delta airlines last year~refuse|ask

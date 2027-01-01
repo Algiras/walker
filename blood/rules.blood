@@ -1,0 +1,169 @@
+/// Every number that decides how hard the game is, and the fifteen waves a seed produces.
+namespace walker
+
+pub const WAVES: u32 = 15
+pub const START_GOLD: i64 = 100
+pub const START_HEALTH: i64 = 20
+pub const FIRST_COUNTDOWN: f64 = 10.0
+pub const COUNTDOWN: f64 = 12.0
+pub const MAX_LEVEL: u32 = 3
+pub const HERO_SPEED: f64 = 3.2
+pub const HERO_RANGE: f64 = 2.1
+pub const HERO_DAMAGE: f64 = 9.0
+pub const HERO_COOLDOWN: f64 = 0.45
+/// Left to itself the hero goes after enemies this close to its post, no further than `LEASH` from it.
+pub const GUARD_RADIUS: f64 = 3.6
+pub const LEASH: f64 = 2.0
+pub const BLAST_RADIUS: f64 = 2.6
+pub const BLAST_RECHARGE: f64 = 30.0
+pub const RALLY_RADIUS: f64 = 3.6
+pub const RALLY_SECONDS: f64 = 6.0
+pub const RALLY_RECHARGE: f64 = 40.0
+
+pub type Level = u32 where self >= 1 && self <= 3
+
+@derive(Copy, Eq)
+pub enum TowerKind { Arrow, Cannon, Frost }
+
+@derive(Copy, Eq)
+pub enum EnemyKind { Grunt, Fast, Tank, Swarm, Boss }
+
+@derive(Copy, Eq)
+pub enum Perk { Fletching, Shrapnel, Permafrost, Bounty, Veteran, Tactician, Masons }
+
+@derive(Copy)
+pub struct TowerRules {
+    cost: i64
+    upgrades: (i64, i64)
+    range: f64
+    damage: f64
+    cooldown: f64
+    /// Radius hurt around the target; 0 hits the target alone.
+    splash: f64
+}
+
+pub fn tower_rules(k: TowerKind) -> TowerRules {
+    match k {
+        .Arrow => TowerRules { cost: 50, upgrades: (40, 70), range: 2.6, damage: 6.0, cooldown: 0.5, splash: 0.0 }
+        .Cannon => TowerRules { cost: 70, upgrades: (55, 90), range: 2.5, damage: 16.0, cooldown: 1.4, splash: 1.1 }
+        .Frost => TowerRules { cost: 60, upgrades: (45, 75), range: 2.4, damage: 2.0, cooldown: 0.8, splash: 0.0 }
+    }
+}
+
+pub fn upgrade_cost(k: TowerKind, level: u32) -> Option<i64> {
+    let (second, third) = tower_rules(k).upgrades
+    if level == 1 { .Some(second) } else if level == 2 { .Some(third) } else { .None }
+}
+
+pub fn sell_value(spent: i64) -> i64 requires spent >= 0 ensures { r => r <= spent } { spent * 6 / 10 }
+
+pub fn tower_range(k: TowerKind, level: u32) -> f64 requires level >= 1 { tower_rules(k).range + (level - 1).to_f64() * 0.3 }
+
+/// Armour takes a flat amount off every hit, so many small hits suffer and big ones hardly do.
+pub fn after_armour(damage: f64, armour: f64) -> f64 requires damage > 0.0 ensures { r => r >= 1.0 } {
+    std.f64.max(1.0, damage - armour)
+}
+
+@derive(Copy)
+pub struct EnemyRules {
+    health: f64
+    speed: f64
+    armour: f64
+    reward: i64
+    /// Base health lost when it gets through.
+    bite: i64
+    /// Seconds between two of them arriving.
+    gap: f64
+}
+
+pub fn enemy_rules(k: EnemyKind) -> EnemyRules {
+    match k {
+        .Grunt => EnemyRules { health: 30.0, speed: 1.0, armour: 0.0, reward: 5, bite: 1, gap: 0.9 }
+        .Fast => EnemyRules { health: 24.0, speed: 2.2, armour: 0.0, reward: 4, bite: 1, gap: 0.7 }
+        .Tank => EnemyRules { health: 85.0, speed: 0.65, armour: 4.0, reward: 10, bite: 2, gap: 1.6 }
+        .Swarm => EnemyRules { health: 13.0, speed: 1.3, armour: 0.0, reward: 2, bite: 1, gap: 0.22 }
+        .Boss => EnemyRules { health: 520.0, speed: 0.55, armour: 3.0, reward: 60, bite: 8, gap: 2.5 }
+    }
+}
+
+/// How much tougher enemies are in `wave`. `curve` is how fast that speeds up.
+pub fn toughness(wave: u32, curve: f64) -> f64 requires wave >= 1 {
+    let n = (wave - 1).to_f64()
+    1.0 + n * 0.2 + n * n * curve
+}
+
+/// So many enemies of one kind.
+@derive(Copy)
+pub struct Group { kind: EnemyKind, count: u32 }
+
+/// What one wave brings, in the order it arrives.
+@derive(Copy)
+pub struct Wave { first: Group, second: Group, third: Group }
+
+fn group(kind: EnemyKind, count: u32) -> Group { Group { kind, count } }
+
+fn none() -> Group { group(.Grunt, 0) }
+
+fn themed(kind: EnemyKind, wave: u32) -> Group {
+    match kind {
+        .Fast => group(kind, 5 + wave * 2 / 3)
+        .Tank => group(kind, 2 + wave / 3)
+        .Swarm => group(kind, 12 + wave)
+        _ => group(.Grunt, 5 + wave / 2)
+    }
+}
+
+/// Waves 2 to 4 teach one threat each, in an order the seed picks. Every fifth wave brings a boss.
+pub fn plan_waves(seed: u32) -> Vec<Wave> {
+    let r = Rng.new(seed ^ 0x5bd1e995)
+    let threats: [EnemyKind; 3] = [.Fast, .Swarm, .Tank]
+    for i in 0..2u64 {
+        let j = i + r.int(0, 2 - i.to_i64()).to_u64()
+        let a = threats[i]
+        threats[i] = threats[j]
+        threats[j] = a
+    }
+    let waves: Vec<Wave> = [Wave { first: group(.Grunt, 6), second: none(), third: none() }]
+    for n in 2..=WAVES {
+        let a = r.int(0, 2).to_u64()
+        let b = (a + r.int(1, 2).to_u64()) % 3
+        let wave = if n <= 4 {
+            let t = threats[(n - 2).to_u64()]
+            Wave { first: group(.Grunt, 3), second: themed(t, n), third: none() }
+        } else if n == 5 {
+            Wave { first: themed(.Grunt, n), second: group(.Boss, 1), third: none() }
+        } else if n == 10 {
+            Wave { first: themed(threats[a], n), second: group(.Boss, 1), third: themed(threats[b], n) }
+        } else if n == WAVES {
+            Wave { first: themed(.Tank, n), second: group(.Boss, 2), third: themed(threats[a], n) }
+        } else if n < 10 {
+            Wave { first: themed(.Grunt, n / 2), second: themed(threats[a], n), third: none() }
+        } else {
+            Wave { first: themed(threats[a], n), second: themed(threats[b], n), third: themed(.Grunt, n / 2) }
+        }
+        waves.push(wave)
+    }
+    waves
+}
+
+/// Three different perks to choose from.
+pub fn offer(mut r: Rng, taken: u32) -> [Perk; 3] {
+    let pool: Vec<Perk> = [.Fletching, .Shrapnel, .Permafrost, .Bounty, .Veteran, .Tactician, .Masons]
+    let open: Vec<Perk> = []
+    for p in pool {
+        if p == .Masons || taken & perk_bit(p) == 0 { open.push(p) }
+    }
+    let out: [Perk; 3] = [.Masons; 3]
+    for i in 0..3u64 {
+        let j = r.int(0, open.len().to_i64() - 1).to_u64()
+        out[i] = open[j]
+        try { let _ = open.remove(j)? } catch { std.NotFound { .. } => {} }
+    }
+    out
+}
+
+pub fn perk_code(p: Perk) -> u32 {
+    match p { .Fletching => 0, .Shrapnel => 1, .Permafrost => 2, .Bounty => 3, .Veteran => 4, .Tactician => 5, .Masons => 6 }
+}
+
+pub fn perk_bit(p: Perk) -> u32 { 1u32 << perk_code(p) }
